@@ -1,162 +1,202 @@
-// File điều phối chính kết nối các module giao diện và GitHub API
-import { extractClassroomId, extractSheetId } from './modules/urlParser.js';
-import { fetchConfigFile, pushConfigFile, dispatchWorkflow } from './modules/githubApi.js';
-import { showToast, renderClassCards } from './modules/uiRenderer.js';
+// Bộ điều phối chính của Dashboard (Quản lý Router trang con, State và GitHub Sync)
 
-let classesData = [];
+import { fetchConfigFile, pushConfigFile, dispatchWorkflow } from './core/githubApi.js';
+import { normalizeConfig, createDefaultClass } from './core/stateManager.js';
+import { showToast } from './core/toast.js';
+
+import { renderClassesPage } from './pages/classesPage/classesView.js';
+import { renderRulesPage } from './pages/rulesPage/rulesView.js';
+import { renderMappingPage } from './pages/mappingPage/mappingView.js';
+import { renderConnectionPage } from './pages/connectionPage/connectionView.js';
+
+const PAGE_META = {
+  classes: {
+    title: 'Quản trị lớp học',
+    subtitle: 'Quản lý danh sách lớp, link Google Classroom, link Sheet và lịch quét định kỳ',
+    render: renderClassesPage
+  },
+  rules: {
+    title: 'Quy tắc điền trạng thái',
+    subtitle: 'Cài đặt chữ hiển thị cho Nộp đúng hạn (Đủ), Nộp muộn (Muộn) và Chưa nộp (Thiếu)',
+    render: renderRulesPage
+  },
+  mapping: {
+    title: 'Cột Sheet & Ánh xạ buổi học',
+    subtitle: 'Thiết lập vị trí danh sách học viên và gán từng buổi học vào cột cụ thể trên Sheet',
+    render: renderMappingPage
+  },
+  connection: {
+    title: 'Kết nối GitHub',
+    subtitle: 'Thiết lập liên kết tới Private Repo chứa Bot để lưu cấu hình và kích hoạt quét',
+    render: renderConnectionPage
+  }
+};
+
+let currentPage = 'classes';
+let selectedClassIdx = 0;
+let config = normalizeConfig({});
 let currentFileSha = null;
+let isDirty = false;
 
-function createDefaultClass() {
-  return {
-    class_name: '',
-    classroom_url: '',
-    classroom_id: '',
-    schedule: { days: ['Wednesday', 'Sunday'], hour: 21 },
-    sheet_config: {
-      sheet_url: '',
-      spreadsheet_id: '',
-      tab_name: 'Sheet1',
-      header_row: 1,
-      student_identifier_col: 'B',
-      match_by: 'email',
-      start_assignment_col: 'D',
-      status_labels: {
-        TURNED_IN: 'Đã nộp',
-        RETURNED: 'Đã chấm',
-        MISSING: 'Chưa nộp'
-      }
-    }
-  };
+let credentials = {
+  repo: localStorage.getItem('hw_ghRepo') || '',
+  path: localStorage.getItem('hw_ghPath') || 'config.json',
+  token: localStorage.getItem('hw_ghToken') || ''
+};
+
+function saveCredentials(newCreds) {
+  credentials = { ...newCreds };
+  localStorage.setItem('hw_ghRepo', credentials.repo);
+  localStorage.setItem('hw_ghPath', credentials.path);
+  localStorage.setItem('hw_ghToken', credentials.token);
+  updateConnStatus();
 }
 
-function getCredentials() {
-  const repo = document.getElementById('ghRepo').value.trim();
-  const path = document.getElementById('ghPath').value.trim();
-  const token = document.getElementById('ghToken').value.trim();
-  localStorage.setItem('hw_ghRepo', repo);
-  localStorage.setItem('hw_ghPath', path);
-  localStorage.setItem('hw_ghToken', token);
-  return { repo, path, token };
+function updateConnStatus(connected = null) {
+  const el = document.getElementById('connStatus');
+  if (!el) return;
+  const textEl = el.querySelector('.status-text');
+  const hasCreds = Boolean(credentials.repo && credentials.token);
+
+  if (connected === true) {
+    el.classList.add('connected');
+    textEl.textContent = `Đã nối: ${credentials.repo.split('/')[1] || credentials.repo}`;
+  } else if (!hasCreds) {
+    el.classList.remove('connected');
+    textEl.textContent = 'Chưa kết nối Repo';
+  } else {
+    el.classList.remove('connected');
+    textEl.textContent = 'Chờ đồng bộ GitHub';
+  }
 }
 
-function refreshUI() {
-  renderClassCards(classesData, {
-    onFieldUpdate: handleFieldUpdate,
-    onToggleDay: handleToggleDay,
-    onRemoveClass: handleRemoveClass
+function markDirty(state = true) {
+  isDirty = state;
+  const pill = document.getElementById('unsavedPill');
+  if (pill) pill.classList.toggle('hidden', !isDirty);
+}
+
+function navigateTo(pageKey) {
+  if (!PAGE_META[pageKey]) return;
+  currentPage = pageKey;
+
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.page === pageKey);
+  });
+
+  const meta = PAGE_META[pageKey];
+  document.getElementById('pageTitle').textContent = meta.title;
+  document.getElementById('pageSubtitle').textContent = meta.subtitle;
+
+  renderCurrentPage();
+}
+
+function renderCurrentPage() {
+  const container = document.getElementById('pageContent');
+  const meta = PAGE_META[currentPage];
+  meta.render(container, {
+    config,
+    credentials,
+    selectedClassIdx,
+    setSelectedClassIdx: (idx) => { selectedClassIdx = idx; },
+    saveCredentials,
+    markDirty,
+    rerender: renderCurrentPage,
+    navigateTo,
+    onLoadConfig: loadConfigFromGitHub
   });
 }
 
-function handleFieldUpdate(index, path, value) {
-  const keys = path.split('.');
-  let obj = classesData[index];
-  for (let i = 0; i < keys.length - 1; i++) {
-    obj = obj[keys[i]];
+async function loadConfigFromGitHub() {
+  if (!credentials.repo || !credentials.token) {
+    showToast('Vui lòng nhập đủ Repo và GitHub Token ở mục Kết nối GitHub!', true);
+    navigateTo('connection');
+    return;
   }
-  obj[keys[keys.length - 1]] = value;
-
-  if (path === 'classroom_url') {
-    classesData[index].classroom_id = extractClassroomId(value);
-    const idDisplay = document.getElementById(`cid-${index}`);
-    if (idDisplay) idDisplay.textContent = `ID lớp: ${classesData[index].classroom_id || 'Chưa nhận diện'}`;
-  }
-  if (path === 'sheet_config.sheet_url') {
-    classesData[index].sheet_config.spreadsheet_id = extractSheetId(value);
-    const sidDisplay = document.getElementById(`sid-${index}`);
-    if (sidDisplay) sidDisplay.textContent = `ID Sheet: ${classesData[index].sheet_config.spreadsheet_id || 'Chưa nhận diện'}`;
-  }
-}
-
-function handleToggleDay(classIndex, dayKey) {
-  const days = classesData[classIndex].schedule.days;
-  const pos = days.indexOf(dayKey);
-  if (pos > -1) days.splice(pos, 1);
-  else days.push(dayKey);
-  refreshUI();
-}
-
-function handleRemoveClass(index) {
-  classesData.splice(index, 1);
-  refreshUI();
-}
-
-function addClassCard() {
-  classesData.push(createDefaultClass());
-  refreshUI();
-}
-
-async function loadConfig() {
-  const { repo, path, token } = getCredentials();
-  if (!repo || !token) return showToast('Vui lòng nhập đủ Repo và GitHub Token!', true);
 
   try {
-    const result = await fetchConfigFile({ repo, path, token });
+    const result = await fetchConfigFile(credentials);
     if (result.notFound) {
       currentFileSha = null;
-      showToast('Chưa có file config.json trên repo, sẽ tạo mới khi lưu.');
-      if (classesData.length === 0) addClassCard();
+      config = normalizeConfig({ classes: [createDefaultClass()] });
+      updateConnStatus(true);
+      markDirty(true);
+      showToast('Kết nối thành công! Chưa có file config.json, sẽ tạo mới khi bạn bấm Lưu.');
+      renderCurrentPage();
       return;
     }
 
     currentFileSha = result.sha;
-    classesData = result.data.classes || [];
-    if (classesData.length === 0) addClassCard();
-    else refreshUI();
+    config = normalizeConfig(result.data);
+    updateConnStatus(true);
+    markDirty(false);
     showToast('Đã tải cấu hình mới nhất từ GitHub!');
+    renderCurrentPage();
   } catch (err) {
+    updateConnStatus(false);
     showToast(err.message, true);
   }
 }
 
-async function saveConfig() {
-  const { repo, path, token } = getCredentials();
-  if (!repo || !token) return showToast('Thiếu thông tin Repo hoặc GitHub Token!', true);
+async function saveConfigToGitHub() {
+  if (!credentials.repo || !credentials.token) {
+    showToast('Thiếu thông tin kết nối GitHub!', true);
+    navigateTo('connection');
+    return;
+  }
 
-  const payload = {
-    updated_at: new Date().toISOString(),
-    timezone: 'Asia/Ho_Chi_Minh',
-    classes: classesData
-  };
+  config.updated_at = new Date().toISOString();
+  config.version = 2;
 
   try {
     currentFileSha = await pushConfigFile({
-      repo,
-      path,
-      token,
+      ...credentials,
       sha: currentFileSha,
-      payload
+      payload: config
     });
-    showToast('Đã lưu cấu hình lên GitHub thành công!');
+    updateConnStatus(true);
+    markDirty(false);
+    showToast('Đã lưu toàn bộ cấu hình lên GitHub thành công!');
   } catch (err) {
     showToast(err.message, true);
   }
 }
 
-async function runNow() {
-  const { repo, token } = getCredentials();
-  if (!repo || !token) return showToast('Thiếu thông tin Repo hoặc GitHub Token!', true);
+async function triggerRunNow() {
+  if (!credentials.repo || !credentials.token) {
+    showToast('Thiếu thông tin kết nối GitHub!', true);
+    navigateTo('connection');
+    return;
+  }
+
+  if (isDirty) {
+    showToast('Đang tự động lưu cấu hình trước khi quét...');
+    await saveConfigToGitHub();
+    if (isDirty) return; // Lưu thất bại thì dừng
+  }
 
   try {
-    await dispatchWorkflow({ repo, token });
-    showToast('Đã gửi lệnh quét ngay lập tức cho Bot!');
+    await dispatchWorkflow({ repo: credentials.repo, token: credentials.token });
+    showToast('Đã gửi lệnh Quét ngay cho Bot! Mở tab Actions trên GitHub để xem tiến độ.');
   } catch (err) {
     showToast(err.message, true);
   }
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  document.getElementById('ghRepo').value = localStorage.getItem('hw_ghRepo') || '';
-  document.getElementById('ghPath').value = localStorage.getItem('hw_ghPath') || 'config.json';
-  document.getElementById('ghToken').value = localStorage.getItem('hw_ghToken') || '';
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.addEventListener('click', () => navigateTo(btn.dataset.page));
+  });
 
-  document.getElementById('btnLoadConfig').addEventListener('click', loadConfig);
-  document.getElementById('btnSaveConfig').addEventListener('click', saveConfig);
-  document.getElementById('btnRunNow').addEventListener('click', runNow);
-  document.getElementById('btnAddClass').addEventListener('click', addClassCard);
+  document.getElementById('btnSaveConfig').addEventListener('click', saveConfigToGitHub);
+  document.getElementById('btnRunNow').addEventListener('click', triggerRunNow);
 
-  if (document.getElementById('ghRepo').value && document.getElementById('ghToken').value) {
-    loadConfig();
+  updateConnStatus();
+
+  if (credentials.repo && credentials.token) {
+    navigateTo('classes');
+    loadConfigFromGitHub();
   } else {
-    addClassCard();
+    navigateTo('connection');
   }
 });

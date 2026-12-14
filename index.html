@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Classroom HW Checker — Dashboard</title>
+  <title>Classroom HW Bot — Quản trị hệ thống</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -11,48 +11,60 @@
 </head>
 <body>
 
-<div class="container">
-  <header>
-    <div class="brand">
-      <h1>Classroom HW Bot <span class="badge">Auto Sheet</span></h1>
-      <p>Cài đặt lịch quét bài tập về nhà và tự động điền trạng thái vào Google Sheets</p>
-    </div>
-    <div class="header-actions">
-      <button class="btn-outline" id="btnRunNow">⚡ Quét ngay</button>
-      <button class="btn-primary" id="btnSaveConfig">💾 Lưu cấu hình</button>
-    </div>
-  </header>
-
-  <!-- Kết nối GitHub Repo -->
-  <div class="card">
-    <div class="card-header">
-      <span class="card-title">1. Kết nối kho lưu trữ Bot (Private Repo)</span>
-      <button class="btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" id="btnLoadConfig">🔄 Tải cấu hình hiện tại</button>
-    </div>
-    <div class="grid-3">
-      <div class="form-group">
-        <label>GitHub Username / Repo</label>
-        <input type="text" id="ghRepo" placeholder="vd: mintchanno257/classroom-bot" />
-      </div>
-      <div class="form-group">
-        <label>Đường dẫn file Config</label>
-        <input type="text" id="ghPath" value="config.json" />
-      </div>
-      <div class="form-group">
-        <label>GitHub Token (PAT)</label>
-        <input type="password" id="ghToken" placeholder="github_pat_xxxxxxxxxxxx" />
+<div class="app-shell">
+  <!-- Thanh điều hướng các trang con -->
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="logo-dot"></div>
+      <div>
+        <h1>HW Bot</h1>
+        <span>Classroom → Sheets</span>
       </div>
     </div>
-    <p class="hint" style="margin-top: 8px;">* Thông tin này chỉ lưu cục bộ trên trình duyệt (localStorage) của bạn để gọi GitHub API.</p>
-  </div>
 
-  <!-- Danh sách lớp học -->
-  <div class="card-header" style="margin-bottom: 14px;">
-    <span class="card-title">2. Danh sách lớp học & Cấu trúc Sheet</span>
-    <button class="btn-primary" id="btnAddClass">+ Thêm lớp học</button>
-  </div>
+    <nav class="nav-menu" id="navMenu">
+      <button class="nav-item active" data-page="classes">
+        <span class="nav-icon">📚</span>
+        <span class="nav-text">Quản trị lớp</span>
+      </button>
+      <button class="nav-item" data-page="rules">
+        <span class="nav-icon">✅</span>
+        <span class="nav-text">Quy tắc điền</span>
+      </button>
+      <button class="nav-item" data-page="mapping">
+        <span class="nav-icon">📊</span>
+        <span class="nav-text">Cột & Ánh xạ buổi</span>
+      </button>
+      <button class="nav-item" data-page="connection">
+        <span class="nav-icon">🔌</span>
+        <span class="nav-text">Kết nối GitHub</span>
+      </button>
+    </nav>
 
-  <div id="classesContainer"></div>
+    <div class="sidebar-footer">
+      <div class="conn-status" id="connStatus">
+        <span class="status-dot"></span>
+        <span class="status-text">Chưa kết nối Repo</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Khu vực nội dung chính -->
+  <main class="main-area">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h2 id="pageTitle">Quản trị lớp học</h2>
+        <p id="pageSubtitle">Quản lý danh sách lớp, link Classroom, link Sheet và lịch quét tự động</p>
+      </div>
+      <div class="topbar-actions">
+        <span class="unsaved-pill hidden" id="unsavedPill">● Chưa lưu</span>
+        <button class="btn-outline" id="btnRunNow">⚡ Quét ngay</button>
+        <button class="btn-primary" id="btnSaveConfig">💾 Lưu cấu hình</button>
+      </div>
+    </header>
+
+    <section class="page-content" id="pageContent"></section>
+  </main>
 </div>
 
 <div id="toast">Thông báo</div>
