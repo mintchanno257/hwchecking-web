@@ -109,6 +109,7 @@ body {
   font-size: 0.88rem;
   font-weight: 500;
   text-align: left;
+  text-decoration: none;
   border: 1px solid transparent;
   cursor: pointer;
   transition: all 0.18s ease;
@@ -395,6 +396,13 @@ input:focus, select:focus {
   box-shadow: 0 0 0 3px var(--primary-glow);
 }
 
+input[readonly] {
+  background: var(--bg-subtle);
+  color: var(--primary-dark);
+  font-weight: 500;
+  cursor: default;
+}
+
 .hint {
   font-size: 0.75rem;
   color: var(--text-muted);
@@ -529,6 +537,16 @@ input:focus, select:focus {
 .info-box {
   background: var(--bg-subtle);
   border-left: 4px solid var(--primary);
+  padding: 12px 14px;
+  border-radius: 0 8px 8px 0;
+  font-size: 0.82rem;
+  color: var(--text-main);
+  margin-top: 12px;
+}
+
+.warn-box {
+  background: var(--warning-bg);
+  border-left: 4px solid var(--warning);
   padding: 12px 14px;
   border-radius: 0 8px 8px 0;
   font-size: 0.82rem;

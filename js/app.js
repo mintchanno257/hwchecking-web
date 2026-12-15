@@ -1,7 +1,9 @@
-// Bộ điều phối chính của Dashboard (Quản lý Router trang con, State và GitHub Sync)
+// Bộ điều phối chính của Dashboard (Hỗ trợ Hash Routing + Tự động kết nối Private Repo cố định)
 
 import { fetchConfigFile, pushConfigFile, dispatchWorkflow } from './core/githubApi.js';
 import { normalizeConfig, createDefaultClass } from './core/stateManager.js';
+import { FIXED_REPO_SETTINGS, hasFixedRepo } from './core/repoSettings.js';
+import { parseRouteFromHash, pushRoute, replaceRoute, listenRouteChanges } from './core/router.js';
 import { showToast } from './core/toast.js';
 
 import { renderClassesPage } from './pages/classesPage/classesView.js';
@@ -39,17 +41,29 @@ let currentFileSha = null;
 let isDirty = false;
 
 let credentials = {
-  repo: localStorage.getItem('hw_ghRepo') || '',
-  path: localStorage.getItem('hw_ghPath') || 'config.json',
+  repo: hasFixedRepo() ? FIXED_REPO_SETTINGS.repo : (localStorage.getItem('hw_ghRepo') || ''),
+  path: hasFixedRepo() ? FIXED_REPO_SETTINGS.path : (localStorage.getItem('hw_ghPath') || 'config.json'),
   token: localStorage.getItem('hw_ghToken') || ''
 };
 
 function saveCredentials(newCreds) {
-  credentials = { ...newCreds };
+  credentials = {
+    repo: hasFixedRepo() ? FIXED_REPO_SETTINGS.repo : newCreds.repo,
+    path: hasFixedRepo() ? FIXED_REPO_SETTINGS.path : (newCreds.path || 'config.json'),
+    token: newCreds.token
+  };
   localStorage.setItem('hw_ghRepo', credentials.repo);
   localStorage.setItem('hw_ghPath', credentials.path);
   localStorage.setItem('hw_ghToken', credentials.token);
   updateConnStatus();
+}
+
+function clearToken() {
+  credentials.token = '';
+  localStorage.removeItem('hw_ghToken');
+  updateConnStatus(false);
+  showToast('Đã xóa Token khỏi trình duyệt này.');
+  renderCurrentPage();
 }
 
 function updateConnStatus(connected = null) {
@@ -63,10 +77,10 @@ function updateConnStatus(connected = null) {
     textEl.textContent = `Đã nối: ${credentials.repo.split('/')[1] || credentials.repo}`;
   } else if (!hasCreds) {
     el.classList.remove('connected');
-    textEl.textContent = 'Chưa kết nối Repo';
+    textEl.textContent = hasFixedRepo() ? 'Cần nhập PAT 1 lần' : 'Chưa kết nối Repo';
   } else {
     el.classList.remove('connected');
-    textEl.textContent = 'Chờ đồng bộ GitHub';
+    textEl.textContent = 'Đang đồng bộ GitHub...';
   }
 }
 
@@ -76,19 +90,34 @@ function markDirty(state = true) {
   if (pill) pill.classList.toggle('hidden', !isDirty);
 }
 
-function navigateTo(pageKey) {
-  if (!PAGE_META[pageKey]) return;
-  currentPage = pageKey;
+function applyRoute({ page, param }) {
+  if (!PAGE_META[page]) page = 'classes';
+  currentPage = page;
+  if (param !== null && param !== undefined) {
+    selectedClassIdx = param;
+  }
 
-  document.querySelectorAll('.nav-item').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.page === pageKey);
+  document.querySelectorAll('.nav-item').forEach(link => {
+    link.classList.toggle('active', link.dataset.page === page);
   });
 
-  const meta = PAGE_META[pageKey];
+  const meta = PAGE_META[page];
   document.getElementById('pageTitle').textContent = meta.title;
   document.getElementById('pageSubtitle').textContent = meta.subtitle;
+  document.title = `${meta.title} — Classroom HW Bot`;
 
   renderCurrentPage();
+}
+
+function navigateTo(pageKey, param = null) {
+  if (!PAGE_META[pageKey]) return;
+  const targetParam = pageKey === 'mapping' ? (param !== null ? param : selectedClassIdx) : null;
+  const beforeHash = window.location.hash;
+  pushRoute(pageKey, targetParam);
+  // Nếu hash không đổi (bấm vào đúng trang hiện tại), render lại trực tiếp
+  if (window.location.hash === beforeHash) {
+    applyRoute({ page: pageKey, param: targetParam });
+  }
 }
 
 function renderCurrentPage() {
@@ -98,18 +127,24 @@ function renderCurrentPage() {
     config,
     credentials,
     selectedClassIdx,
-    setSelectedClassIdx: (idx) => { selectedClassIdx = idx; },
+    setSelectedClassIdx: (idx) => {
+      selectedClassIdx = idx;
+      if (currentPage === 'mapping') {
+        replaceRoute('mapping', idx);
+      }
+    },
     saveCredentials,
     markDirty,
     rerender: renderCurrentPage,
     navigateTo,
-    onLoadConfig: loadConfigFromGitHub
+    onLoadConfig: loadConfigFromGitHub,
+    onClearToken: clearToken
   });
 }
 
-async function loadConfigFromGitHub() {
+async function loadConfigFromGitHub(redirectAfterSuccess = false) {
   if (!credentials.repo || !credentials.token) {
-    showToast('Vui lòng nhập đủ Repo và GitHub Token ở mục Kết nối GitHub!', true);
+    showToast('Vui lòng dán mã GitHub Token (PAT) 1 lần để tự động kết nối!', true);
     navigateTo('connection');
     return;
   }
@@ -122,7 +157,8 @@ async function loadConfigFromGitHub() {
       updateConnStatus(true);
       markDirty(true);
       showToast('Kết nối thành công! Chưa có file config.json, sẽ tạo mới khi bạn bấm Lưu.');
-      renderCurrentPage();
+      if (redirectAfterSuccess) navigateTo('classes');
+      else renderCurrentPage();
       return;
     }
 
@@ -130,8 +166,9 @@ async function loadConfigFromGitHub() {
     config = normalizeConfig(result.data);
     updateConnStatus(true);
     markDirty(false);
-    showToast('Đã tải cấu hình mới nhất từ GitHub!');
-    renderCurrentPage();
+    showToast('Đã tự động tải cấu hình từ GitHub!');
+    if (redirectAfterSuccess) navigateTo('classes');
+    else renderCurrentPage();
   } catch (err) {
     updateConnStatus(false);
     showToast(err.message, true);
@@ -172,11 +209,16 @@ async function triggerRunNow() {
   if (isDirty) {
     showToast('Đang tự động lưu cấu hình trước khi quét...');
     await saveConfigToGitHub();
-    if (isDirty) return; // Lưu thất bại thì dừng
+    if (isDirty) return;
   }
 
   try {
-    await dispatchWorkflow({ repo: credentials.repo, token: credentials.token });
+    await dispatchWorkflow({
+      repo: credentials.repo,
+      token: credentials.token,
+      workflowFile: FIXED_REPO_SETTINGS.workflowFile,
+      branch: FIXED_REPO_SETTINGS.branch
+    });
     showToast('Đã gửi lệnh Quét ngay cho Bot! Mở tab Actions trên GitHub để xem tiến độ.');
   } catch (err) {
     showToast(err.message, true);
@@ -184,19 +226,23 @@ async function triggerRunNow() {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  document.querySelectorAll('.nav-item').forEach(btn => {
-    btn.addEventListener('click', () => navigateTo(btn.dataset.page));
-  });
-
   document.getElementById('btnSaveConfig').addEventListener('click', saveConfigToGitHub);
   document.getElementById('btnRunNow').addEventListener('click', triggerRunNow);
+
+  listenRouteChanges((route) => {
+    applyRoute(route);
+  });
 
   updateConnStatus();
 
   if (credentials.repo && credentials.token) {
-    navigateTo('classes');
-    loadConfigFromGitHub();
+    if (!window.location.hash) {
+      replaceRoute('classes');
+    }
+    applyRoute(parseRouteFromHash());
+    loadConfigFromGitHub(false);
   } else {
-    navigateTo('connection');
+    replaceRoute('connection');
+    applyRoute({ page: 'connection', param: null });
   }
 });
