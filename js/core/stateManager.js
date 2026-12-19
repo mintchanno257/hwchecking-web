@@ -1,4 +1,4 @@
-// Module quản lý trạng thái cấu hình và tự động nâng cấp config từ v1 lên v2
+// Module quản lý trạng thái cấu hình và tự động nâng cấp config (hỗ trợ v2.3 - kiểm tra nộp trống)
 
 export function createDefaultRules() {
   return {
@@ -8,7 +8,8 @@ export function createDefaultRules() {
       MISSING: 'Thiếu',
       PENDING: ''
     },
-    mark_missing_before_due: false
+    mark_missing_before_due: false,
+    treat_empty_as_missing: true
   };
 }
 
@@ -44,7 +45,8 @@ export function normalizeConfig(raw) {
       ...defaultRules.status_labels,
       ...(raw?.default_rules?.status_labels || {})
     },
-    mark_missing_before_due: Boolean(raw?.default_rules?.mark_missing_before_due ?? false)
+    mark_missing_before_due: Boolean(raw?.default_rules?.mark_missing_before_due ?? false),
+    treat_empty_as_missing: Boolean(raw?.default_rules?.treat_empty_as_missing ?? true)
   };
 
   const classes = (raw?.classes || []).map((cls, idx) => {
@@ -75,7 +77,8 @@ export function normalizeConfig(raw) {
       use_custom_rules: Boolean(cls.use_custom_rules),
       custom_rules: {
         status_labels: customLabels,
-        mark_missing_before_due: Boolean(cls?.custom_rules?.mark_missing_before_due ?? false)
+        mark_missing_before_due: Boolean(cls?.custom_rules?.mark_missing_before_due ?? false),
+        treat_empty_as_missing: Boolean(cls?.custom_rules?.treat_empty_as_missing ?? true)
       },
       sheet_config: {
         ...base.sheet_config,

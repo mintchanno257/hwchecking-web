@@ -1,4 +1,4 @@
-// Trang con 2: Quy tắc điền trạng thái (Đủ / Muộn / Thiếu / Chưa đến hạn)
+// Trang con 2: Quy tắc điền trạng thái (Đủ / Muộn / Thiếu / Nộp trống / Chưa đến hạn)
 
 import { escapeHtml } from '../../core/urlParser.js';
 
@@ -39,14 +39,26 @@ export function renderRulesPage(container, ctx) {
         </div>
       </div>
 
-      <div style="margin-top: 16px;">
-        <label class="toggle-row">
-          <input type="checkbox" id="defMarkBeforeDue" ${def.mark_missing_before_due ? 'checked' : ''} />
-          <span>Vẫn điền <strong>"${escapeHtml(def.status_labels.MISSING || 'Thiếu')}"</strong> ngay cả khi bài tập <em>chưa đến hạn nộp</em> trên Classroom</span>
-        </label>
-        <p class="hint" style="margin-left: 28px; margin-top: 4px;">
-          Nếu bỏ tích: Bot chỉ đánh dấu "Thiếu" khi bài tập đã quá hạn nộp (hoặc bài tập không cài hạn). Bài chưa đến hạn sẽ được giữ nguyên ô trống (hoặc điền chữ ở ô PENDING).
-        </p>
+      <div style="margin-top: 16px; display: flex; flex-direction: column; gap: 12px;">
+        <div>
+          <label class="toggle-row">
+            <input type="checkbox" id="defTreatEmpty" ${def.treat_empty_as_missing ? 'checked' : ''} />
+            <span>Bắt lỗi nộp bài trống: Bấm <strong>"Nộp / Đánh dấu hoàn thành"</strong> nhưng <em>không đính kèm file, ảnh, link hay câu trả lời</em> → tính là <strong>"${escapeHtml(def.status_labels.MISSING || 'Thiếu')}"</strong></span>
+          </label>
+          <p class="hint" style="margin-left: 28px; margin-top: 4px;">
+            Lưu ý: Bỏ tích riêng cho lớp nào thường xuyên làm bài qua link ngoài / Google Form mà học sinh không cần đính kèm file lên Classroom.
+          </p>
+        </div>
+
+        <div>
+          <label class="toggle-row">
+            <input type="checkbox" id="defMarkBeforeDue" ${def.mark_missing_before_due ? 'checked' : ''} />
+            <span>Vẫn điền <strong>"${escapeHtml(def.status_labels.MISSING || 'Thiếu')}"</strong> ngay cả khi bài tập <em>chưa đến hạn nộp</em> trên Classroom</span>
+          </label>
+          <p class="hint" style="margin-left: 28px; margin-top: 4px;">
+            Nếu bỏ tích: Bot chỉ đánh dấu "Thiếu" khi bài tập đã quá hạn nộp (hoặc bài tập không cài hạn). Bài chưa đến hạn sẽ giữ nguyên ô trống (hoặc điền chữ ở ô PENDING).
+          </p>
+        </div>
       </div>
 
       <div class="status-preview-box">
@@ -54,6 +66,7 @@ export function renderRulesPage(container, ctx) {
         <span class="pill pill-ontime">Đúng giờ → ${escapeHtml(def.status_labels.ON_TIME || '(trống)')}</span>
         <span class="pill pill-late">Nộp muộn → ${escapeHtml(def.status_labels.LATE || '(trống)')}</span>
         <span class="pill pill-missing">Chưa nộp → ${escapeHtml(def.status_labels.MISSING || '(trống)')}</span>
+        ${def.treat_empty_as_missing ? `<span class="pill pill-missing">Nộp trống → ${escapeHtml(def.status_labels.MISSING || '(trống)')}</span>` : ''}
       </div>
     </div>
 
@@ -93,7 +106,11 @@ export function renderRulesPage(container, ctx) {
               <input type="text" id="clsPending" value="${escapeHtml(currentClass.custom_rules.status_labels.PENDING)}" placeholder="Để trống = bỏ qua" />
             </div>
           </div>
-          <div style="margin-top: 14px;">
+          <div style="margin-top: 14px; display: flex; flex-direction: column; gap: 10px;">
+            <label class="toggle-row">
+              <input type="checkbox" id="clsTreatEmpty" ${currentClass.custom_rules.treat_empty_as_missing ? 'checked' : ''} />
+              <span>Bắt lỗi nộp bài trống (không đính kèm file/câu trả lời → tính là Chưa nộp)</span>
+            </label>
             <label class="toggle-row">
               <input type="checkbox" id="clsMarkBeforeDue" ${currentClass.custom_rules.mark_missing_before_due ? 'checked' : ''} />
               <span>Đánh dấu chưa nộp ngay cả khi chưa đến hạn</span>
@@ -115,6 +132,12 @@ export function renderRulesPage(container, ctx) {
   bindDef('defLate', 'LATE');
   bindDef('defMissing', 'MISSING');
   bindDef('defPending', 'PENDING');
+
+  container.querySelector('#defTreatEmpty')?.addEventListener('change', (e) => {
+    def.treat_empty_as_missing = e.target.checked;
+    markDirty();
+    rerender();
+  });
 
   container.querySelector('#defMarkBeforeDue')?.addEventListener('change', (e) => {
     def.mark_missing_before_due = e.target.checked;
@@ -144,6 +167,11 @@ export function renderRulesPage(container, ctx) {
     bindCls('clsLate', 'LATE');
     bindCls('clsMissing', 'MISSING');
     bindCls('clsPending', 'PENDING');
+
+    container.querySelector('#clsTreatEmpty')?.addEventListener('change', (e) => {
+      currentClass.custom_rules.treat_empty_as_missing = e.target.checked;
+      markDirty();
+    });
 
     container.querySelector('#clsMarkBeforeDue')?.addEventListener('change', (e) => {
       currentClass.custom_rules.mark_missing_before_due = e.target.checked;
