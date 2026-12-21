@@ -48,7 +48,6 @@ export function renderMappingPage(container, ctx) {
       `).join('');
 
   container.innerHTML = `
-    <!-- Chọn lớp đang cấu hình -->
     <div class="card" style="padding: 16px 20px;">
       <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
         <label style="font-size:0.88rem; font-weight:600; color:var(--text-main);">Đang cấu hình bảng Sheet cho lớp:</label>
@@ -58,7 +57,6 @@ export function renderMappingPage(container, ctx) {
       </div>
     </div>
 
-    <!-- Khối 1: Vị trí danh sách học viên -->
     <div class="card card-accent">
       <div class="card-header">
         <span class="card-title">1. Vị trí danh sách học viên trên Sheet</span>
@@ -107,7 +105,6 @@ export function renderMappingPage(container, ctx) {
       </div>
     </div>
 
-    <!-- Khối 2: Bảng ánh xạ Buổi học -> Cột Sheet -->
     <div class="card">
       <div class="card-header">
         <span class="card-title">2. Ánh xạ Buổi học / Bài tập → Cột cụ thể trên Sheet</span>
@@ -117,7 +114,6 @@ export function renderMappingPage(container, ctx) {
         </div>
       </div>
 
-      <!-- Công cụ tạo nhanh hàng loạt (hỗ trợ bước nhảy cột cho bảng xen kẽ DD) -->
       <div class="quick-gen-box">
         <div class="quick-gen-title">⚡ Tạo nhanh danh sách buổi hàng loạt (hỗ trợ nhảy cách cột điểm danh DD)</div>
         <div class="grid-4" style="align-items:end;">
@@ -166,13 +162,11 @@ export function renderMappingPage(container, ctx) {
     </div>
   `;
 
-  // Chọn lớp
   container.querySelector('#mapClassSelect').addEventListener('change', (e) => {
     setSelectedClassIdx(Number(e.target.value));
     rerender();
   });
 
-  // Cấu hình chung của Sheet
   container.querySelector('#scTabName').addEventListener('input', (e) => { sc.tab_name = e.target.value; markDirty(); });
   container.querySelector('#scHeaderRow').addEventListener('input', (e) => { sc.header_row = Number(e.target.value) || 1; markDirty(); });
   container.querySelector('#scStartRow').addEventListener('input', (e) => { sc.student_start_row = Number(e.target.value) || 2; markDirty(); });
@@ -189,7 +183,6 @@ export function renderMappingPage(container, ctx) {
   container.querySelector('#scMatchBy').addEventListener('change', (e) => { sc.match_by = e.target.value; markDirty(); });
   container.querySelector('#scMappingMode').addEventListener('change', (e) => { sc.mapping_mode = e.target.value; markDirty(); });
 
-  // Thêm 1 dòng buổi mới (tự đoán bước nhảy từ 2 dòng gần nhất nếu đã có)
   container.querySelector('#btnAddMap').addEventListener('click', () => {
     const nextNum = sc.column_mappings.length + 1;
     let nextCol = sc.start_assignment_col || 'E';
@@ -208,7 +201,6 @@ export function renderMappingPage(container, ctx) {
     rerender();
   });
 
-  // Xóa hết bảng ánh xạ
   container.querySelector('#btnClearMaps').addEventListener('click', () => {
     if (sc.column_mappings.length === 0) return;
     if (!confirm('Xóa toàn bộ bảng ánh xạ buổi của lớp này?')) return;
@@ -217,7 +209,6 @@ export function renderMappingPage(container, ctx) {
     rerender();
   });
 
-  // Tạo nhanh hàng loạt với bước nhảy cột
   container.querySelector('#btnQuickGen').addEventListener('click', () => {
     const prefix = container.querySelector('#qgPrefix').value;
     const count = Math.min(50, Math.max(1, Number(container.querySelector('#qgCount').value) || 10));
@@ -240,7 +231,6 @@ export function renderMappingPage(container, ctx) {
     showToast(`Đã tạo nhanh ${count} buổi từ cột ${startCol} (bước nhảy ${step} cột)!`);
   });
 
-  // Sửa từng ô trong bảng ánh xạ
   container.querySelectorAll('input[data-mfield]').forEach(inp => {
     inp.addEventListener('input', (e) => {
       const rIdx = Number(e.target.dataset.ridx);
@@ -255,7 +245,6 @@ export function renderMappingPage(container, ctx) {
     });
   });
 
-  // Xóa 1 dòng ánh xạ
   container.querySelectorAll('[data-action="del-map"]').forEach(btn => {
     btn.addEventListener('click', () => {
       sc.column_mappings.splice(Number(btn.dataset.ridx), 1);

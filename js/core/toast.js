@@ -10,5 +10,5 @@ export function showToast(msg, isError = false) {
   toast.style.borderLeftColor = isError ? '#FB7185' : '#39A1C8';
   toast.classList.add('show');
   clearTimeout(timerId);
-  timerId = setTimeout(() => toast.classList.remove('show'), 3600);
+  timerId = setTimeout(() => toast.classList.remove('show'), 3800);
 }

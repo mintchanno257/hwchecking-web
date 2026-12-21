@@ -11,8 +11,17 @@
 </head>
 <body>
 
-<div class="app-shell">
-  <!-- Thanh điều hướng dạng link thật (#/...) hỗ trợ nút Back/Forward và mở tab mới -->
+<!-- Màn hình chờ kiểm tra phiên đăng nhập Firebase -->
+<div class="auth-loading" id="authLoading">
+  <div class="spinner"></div>
+  <p>Đang kiểm tra phiên đăng nhập...</p>
+</div>
+
+<!-- Trang đăng nhập (#/login) - hiện khi chưa đăng nhập -->
+<div class="login-root hidden" id="loginRoot"></div>
+
+<!-- Giao diện quản trị chính - chỉ hiện sau khi đăng nhập thành công -->
+<div class="app-shell hidden" id="appShell">
   <aside class="sidebar">
     <div class="sidebar-brand">
       <div class="logo-dot"></div>
@@ -46,10 +55,21 @@
         <span class="status-dot"></span>
         <span class="status-text">Chưa kết nối Repo</span>
       </div>
+
+      <div class="last-sync-meta hidden" id="lastSyncMeta"></div>
+
+      <div class="user-box" id="userBox">
+        <div class="user-info">
+          <span class="user-label">Đang đăng nhập</span>
+          <span class="user-email" id="userEmail">—</span>
+        </div>
+        <button class="btn-outline btn-sm btn-logout" id="btnLogout" title="Đăng xuất tài khoản">
+          Đăng xuất
+        </button>
+      </div>
     </div>
   </aside>
 
-  <!-- Khu vực nội dung chính -->
   <main class="main-area">
     <header class="topbar">
       <div class="topbar-title">
@@ -62,6 +82,27 @@
         <button class="btn-primary" id="btnSaveConfig">💾 Lưu cấu hình</button>
       </div>
     </header>
+
+    <!-- Cảnh báo khi Firestore chặn quyền truy cập UID -->
+    <div class="inline-alert inline-alert-danger hidden" id="permissionBanner">
+      <div>
+        <strong>Tài khoản chưa được cấp quyền đọc dữ liệu chung trên Firebase.</strong>
+        <p id="permissionBannerText">Kiểm tra lại User UID trong Firestore Rules.</p>
+      </div>
+      <button class="btn-outline btn-sm" id="btnCopyBlockedUid">Copy UID</button>
+    </div>
+
+    <!-- Cảnh báo khi 2 người lưu cùng lúc làm lệch phiên bản config.json -->
+    <div class="inline-alert inline-alert-warn hidden" id="conflictBanner">
+      <div>
+        <strong>Cấu hình trên GitHub vừa được người kia cập nhật.</strong>
+        <p>Để tránh ghi đè mất thay đổi mới nhất, hãy tải lại bản mới từ GitHub rồi chỉnh tiếp phần của bạn.</p>
+      </div>
+      <div class="alert-actions">
+        <button class="btn-primary btn-sm" id="btnReloadLatest">🔄 Tải bản mới nhất</button>
+        <button class="btn-outline btn-sm" id="btnDismissConflict">Đóng</button>
+      </div>
+    </div>
 
     <section class="page-content" id="pageContent"></section>
   </main>

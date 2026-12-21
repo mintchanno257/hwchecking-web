@@ -1,7 +1,6 @@
-// Module điều hướng Hash Routing (#/classes, #/rules, #/mapping/0, #/connection)
-// Giúp mỗi trang con có 1 đường link riêng và dùng được nút Back/Forward của trình duyệt.
+// Module điều hướng Hash Routing (#/login, #/classes, #/rules, #/mapping/0, #/connection)
 
-const VALID_PAGES = ['classes', 'rules', 'mapping', 'connection'];
+const VALID_PAGES = ['login', 'classes', 'rules', 'mapping', 'connection'];
 
 export function parseRouteFromHash() {
   const rawHash = (window.location.hash || '').replace(/^#\/?/, '');

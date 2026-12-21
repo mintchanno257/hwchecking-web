@@ -14,7 +14,6 @@ export function renderRulesPage(container, ctx) {
   ).join('');
 
   container.innerHTML = `
-    <!-- Quy tắc mặc định toàn hệ thống -->
     <div class="card card-accent">
       <div class="card-header">
         <span class="card-title">🌐 Quy tắc mặc định (Áp dụng cho tất cả các lớp)</span>
@@ -70,7 +69,6 @@ export function renderRulesPage(container, ctx) {
       </div>
     </div>
 
-    <!-- Quy tắc ghi đè riêng từng lớp -->
     <div class="card">
       <div class="card-header">
         <span class="card-title">🎯 Tùy chỉnh quy tắc riêng cho từng lớp (Không bắt buộc)</span>
@@ -121,7 +119,6 @@ export function renderRulesPage(container, ctx) {
     </div>
   `;
 
-  // Gắn sự kiện quy tắc mặc định
   const bindDef = (id, key) => {
     container.querySelector(`#${id}`)?.addEventListener('input', (e) => {
       def.status_labels[key] = e.target.value;
@@ -144,7 +141,6 @@ export function renderRulesPage(container, ctx) {
     markDirty();
   });
 
-  // Sự kiện chọn lớp & quy tắc riêng
   container.querySelector('#ruleClassSelect')?.addEventListener('change', (e) => {
     setSelectedClassIdx(Number(e.target.value));
     rerender();

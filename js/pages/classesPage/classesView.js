@@ -17,6 +17,12 @@ const expandedIds = new Set();
 let autoInitDone = false;
 let searchQuery = '';
 
+export function resetClassesViewState() {
+  expandedIds.clear();
+  autoInitDone = false;
+  searchQuery = '';
+}
+
 function formatScheduleSummary(schedule) {
   const days = Array.isArray(schedule?.days) ? schedule.days : [];
   const shortDays = DAYS.filter(d => days.includes(d.key)).map(d => d.short);
@@ -46,7 +52,6 @@ function buildMetaBadgesHtml(cls) {
 export function renderClassesPage(container, ctx) {
   const { config, markDirty, rerender, navigateTo } = ctx;
 
-  // Lần đầu tải xong danh sách: nếu chỉ có 1 lớp thì mở sẵn, từ 2 lớp trở lên tự thu gọn cho gọn mắt
   if (!autoInitDone && config.classes.length > 0) {
     if (config.classes.length === 1) {
       expandedIds.add(config.classes[0].id);
@@ -181,7 +186,6 @@ export function renderClassesPage(container, ctx) {
   html += `</div>`;
   container.innerHTML = html;
 
-  // Lọc nhanh không làm mất con trỏ đang gõ
   container.querySelector('#classSearchInput')?.addEventListener('input', (e) => {
     searchQuery = e.target.value;
     const q = searchQuery.trim().toLowerCase();
@@ -193,7 +197,6 @@ export function renderClassesPage(container, ctx) {
     });
   });
 
-  // Thu gọn tất cả / Mở rộng tất cả
   container.querySelector('#btnCollapseAll')?.addEventListener('click', () => {
     expandedIds.clear();
     container.querySelectorAll('.class-card').forEach(el => el.classList.add('is-collapsed'));
@@ -204,7 +207,6 @@ export function renderClassesPage(container, ctx) {
     container.querySelectorAll('.class-card').forEach(el => el.classList.remove('is-collapsed'));
   });
 
-  // Thêm lớp mới -> tự mở rộng ngay để nhập
   container.querySelector('#btnAddClass').addEventListener('click', () => {
     const newCls = createDefaultClass();
     config.classes.push(newCls);
@@ -214,7 +216,6 @@ export function renderClassesPage(container, ctx) {
     rerender();
   });
 
-  // Bấm vào thanh tiêu đề của thẻ để thu gọn / mở rộng (không làm giật trang)
   container.querySelectorAll('[data-action="toggle-collapse"]').forEach(headerEl => {
     headerEl.addEventListener('click', (e) => {
       if (e.target.closest('[data-stop-toggle="true"]')) return;
@@ -230,7 +231,6 @@ export function renderClassesPage(container, ctx) {
     });
   });
 
-  // Cập nhật các ô nhập liệu + đồng bộ tức thì nhãn tóm tắt trên thanh tiêu đề
   container.querySelectorAll('input[data-field], select[data-field]').forEach(el => {
     const evt = el.tagName === 'SELECT' ? 'change' : 'input';
     el.addEventListener(evt, (e) => {
@@ -265,7 +265,6 @@ export function renderClassesPage(container, ctx) {
     });
   });
 
-  // Bật/tắt quét lớp
   container.querySelectorAll('[data-action="toggle-enabled"]').forEach(cb => {
     cb.addEventListener('change', (e) => {
       const idx = Number(e.target.dataset.idx);
@@ -275,7 +274,6 @@ export function renderClassesPage(container, ctx) {
     });
   });
 
-  // Chọn ngày trong tuần
   container.querySelectorAll('[data-action="toggle-day"]').forEach(chip => {
     chip.addEventListener('click', () => {
       const idx = Number(chip.dataset.idx);
@@ -289,7 +287,6 @@ export function renderClassesPage(container, ctx) {
     });
   });
 
-  // Mở nhanh trang Cột & Ánh xạ buổi của đúng lớp đó
   container.querySelectorAll('[data-action="open-mapping"]').forEach(btn => {
     btn.addEventListener('click', () => {
       const idx = Number(btn.dataset.idx);
@@ -298,7 +295,6 @@ export function renderClassesPage(container, ctx) {
     });
   });
 
-  // Xóa lớp
   container.querySelectorAll('[data-action="remove-class"]').forEach(btn => {
     btn.addEventListener('click', () => {
       const idx = Number(btn.dataset.idx);

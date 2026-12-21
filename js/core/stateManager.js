@@ -53,7 +53,6 @@ export function normalizeConfig(raw) {
     const base = createDefaultClass();
     const oldLabels = cls?.sheet_config?.status_labels;
 
-    // Tương thích ngược nếu file cũ từng lưu status_labels trong sheet_config
     const customLabels = {
       ...defaultRules.status_labels,
       ...(oldLabels ? {
@@ -94,6 +93,7 @@ export function normalizeConfig(raw) {
   return {
     version: 2,
     updated_at: raw?.updated_at || '',
+    updated_by: raw?.updated_by || '',
     timezone: raw?.timezone || 'Asia/Ho_Chi_Minh',
     default_rules: mergedDefaultRules,
     classes
