@@ -1,4 +1,6 @@
-// Module quản lý trạng thái cấu hình và tự động nâng cấp config (hỗ trợ v2.3 - kiểm tra nộp trống)
+// Module quản lý trạng thái cấu hình, tách lớp theo tài khoản (owner_uid) & gộp an toàn khi lưu
+
+import { LEGACY_OWNER_UID } from './ownerConfig.js';
 
 export function createDefaultRules() {
   return {
@@ -13,9 +15,11 @@ export function createDefaultRules() {
   };
 }
 
-export function createDefaultClass() {
+export function createDefaultClass(ownerUid = '', ownerEmail = '') {
   return {
     id: 'cls_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+    owner_uid: ownerUid || LEGACY_OWNER_UID,
+    owner_email: ownerEmail || '',
     enabled: true,
     class_name: '',
     classroom_url: '',
@@ -49,9 +53,17 @@ export function normalizeConfig(raw) {
     treat_empty_as_missing: Boolean(raw?.default_rules?.treat_empty_as_missing ?? true)
   };
 
+  let migratedLegacyCount = 0;
+
   const classes = (raw?.classes || []).map((cls, idx) => {
     const base = createDefaultClass();
     const oldLabels = cls?.sheet_config?.status_labels;
+
+    const rawOwnerUid = typeof cls?.owner_uid === 'string' ? cls.owner_uid.trim() : '';
+    const resolvedOwnerUid = rawOwnerUid || LEGACY_OWNER_UID;
+    if (!rawOwnerUid) {
+      migratedLegacyCount += 1;
+    }
 
     const customLabels = {
       ...defaultRules.status_labels,
@@ -68,6 +80,8 @@ export function normalizeConfig(raw) {
       ...base,
       ...cls,
       id: cls.id || `cls_migrated_${idx}_${Date.now()}`,
+      owner_uid: resolvedOwnerUid,
+      owner_email: typeof cls?.owner_email === 'string' ? cls.owner_email : '',
       enabled: cls.enabled !== false,
       schedule: {
         days: Array.isArray(cls?.schedule?.days) ? cls.schedule.days : ['Wednesday', 'Sunday'],
@@ -94,8 +108,36 @@ export function normalizeConfig(raw) {
     version: 2,
     updated_at: raw?.updated_at || '',
     updated_by: raw?.updated_by || '',
+    updated_by_uid: raw?.updated_by_uid || '',
     timezone: raw?.timezone || 'Asia/Ho_Chi_Minh',
     default_rules: mergedDefaultRules,
-    classes
+    classes,
+    _migratedLegacyCount: migratedLegacyCount
   };
+}
+
+export function filterClassesForOwner(allClasses, ownerUid) {
+  if (!ownerUid || !Array.isArray(allClasses)) return [];
+  return allClasses.filter((cls) => cls.owner_uid === ownerUid);
+}
+
+export function mergeClassesForOwner(latestAllClasses, myClasses, currentUser) {
+  const myUid = currentUser?.uid || '';
+  const myEmail = currentUser?.email || '';
+
+  const otherClasses = (Array.isArray(latestAllClasses) ? latestAllClasses : [])
+    .filter((cls) => cls.owner_uid !== myUid);
+
+  const stampedMine = (Array.isArray(myClasses) ? myClasses : []).map((cls) => ({
+    ...cls,
+    owner_uid: myUid,
+    owner_email: cls.owner_email || myEmail
+  }));
+
+  return [...otherClasses, ...stampedMine];
+}
+
+export function stripInternalFields(cfg) {
+  const { _migratedLegacyCount, ...clean } = cfg || {};
+  return clean;
 }

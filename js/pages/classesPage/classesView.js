@@ -1,4 +1,4 @@
-// Trang con 1: Quản trị danh sách lớp học (v2.4 - Hỗ trợ thu gọn / mở rộng thẻ lớp & lọc nhanh)
+// Trang con 1: Quản trị danh sách lớp học (chỉ hiển thị & thao tác lớp thuộc tài khoản đang đăng nhập)
 
 import { extractClassroomId, extractSheetId, escapeHtml } from '../../core/urlParser.js';
 import { createDefaultClass } from '../../core/stateManager.js';
@@ -50,7 +50,7 @@ function buildMetaBadgesHtml(cls) {
 }
 
 export function renderClassesPage(container, ctx) {
-  const { config, markDirty, rerender, navigateTo } = ctx;
+  const { config, currentUser, markDirty, rerender, navigateTo } = ctx;
 
   if (!autoInitDone && config.classes.length > 0) {
     if (config.classes.length === 1) {
@@ -59,10 +59,12 @@ export function renderClassesPage(container, ctx) {
     autoInitDone = true;
   }
 
+  const createOwnedClass = () => createDefaultClass(currentUser?.uid || '', currentUser?.email || '');
+
   let html = `
     <div class="section-bar classes-toolbar">
       <div class="toolbar-left">
-        <strong>Tổng số lớp: ${config.classes.length}</strong>
+        <strong>Lớp của bạn: ${config.classes.length}</strong>
         ${config.classes.length > 0 ? `
           <input type="text" id="classSearchInput" class="toolbar-search"
             value="${escapeHtml(searchQuery)}" placeholder="🔍 Tìm nhanh tên lớp hoặc tab..." />
@@ -81,13 +83,13 @@ export function renderClassesPage(container, ctx) {
   if (config.classes.length === 0) {
     html += `
       <div class="empty-state">
-        <p>Chưa có lớp học nào được thêm. Hãy tạo lớp đầu tiên để bắt đầu quét BTVN tự động.</p>
+        <p>Chưa có lớp học nào thuộc tài khoản của bạn. Mỗi tài khoản chỉ nhìn thấy và quản lý riêng lớp của mình.</p>
         <button class="btn-primary" id="btnAddClassEmpty">+ Thêm lớp đầu tiên</button>
       </div>
     `;
     container.innerHTML = html;
     const addFn = () => {
-      const newCls = createDefaultClass();
+      const newCls = createOwnedClass();
       config.classes.push(newCls);
       expandedIds.add(newCls.id);
       autoInitDone = true;
@@ -208,7 +210,7 @@ export function renderClassesPage(container, ctx) {
   });
 
   container.querySelector('#btnAddClass').addEventListener('click', () => {
-    const newCls = createDefaultClass();
+    const newCls = createOwnedClass();
     config.classes.push(newCls);
     expandedIds.add(newCls.id);
     searchQuery = '';

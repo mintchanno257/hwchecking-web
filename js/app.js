@@ -1,4 +1,4 @@
-// Bộ điều phối chính của Dashboard (Firebase Auth Email/Pass + Shared Firestore Bot Config + Hash Routing)
+// Bộ điều phối chính của Dashboard (Firebase Auth + Shared Bot Config + Tách lớp theo owner_uid & Gộp an toàn khi lưu)
 
 import {
   subscribeAuthState,
@@ -7,7 +7,13 @@ import {
   saveSharedBotConnection
 } from './core/authService.js';
 import { fetchConfigFile, pushConfigFile, dispatchWorkflow } from './core/githubApi.js';
-import { normalizeConfig, createDefaultClass } from './core/stateManager.js';
+import {
+  normalizeConfig,
+  filterClassesForOwner,
+  mergeClassesForOwner,
+  stripInternalFields
+} from './core/stateManager.js';
+import { isAdminUid } from './core/ownerConfig.js';
 import { FIXED_REPO_SETTINGS, hasFixedRepo } from './core/repoSettings.js';
 import { parseRouteFromHash, pushRoute, replaceRoute, listenRouteChanges } from './core/router.js';
 import { showToast } from './core/toast.js';
@@ -21,7 +27,7 @@ import { renderConnectionPage } from './pages/connectionPage/connectionView.js';
 const PAGE_META = {
   classes: {
     title: 'Quản trị lớp học',
-    subtitle: 'Quản lý danh sách lớp, link Google Classroom, link Sheet và lịch quét định kỳ',
+    subtitle: 'Quản lý danh sách lớp thuộc tài khoản của bạn, link Classroom, link Sheet và lịch quét',
     render: renderClassesPage
   },
   rules: {
@@ -36,7 +42,7 @@ const PAGE_META = {
   },
   connection: {
     title: 'Kết nối GitHub',
-    subtitle: 'Cấu hình chung Private Repo chứa Bot (đồng bộ qua Firebase Firestore cho cả 2 tài khoản)',
+    subtitle: 'Kết nối Bot dùng chung qua Firebase Firestore (mỗi tài khoản quản lý lớp riêng)',
     render: renderConnectionPage
   }
 };
@@ -45,17 +51,25 @@ let currentUser = null;
 let authReady = false;
 let currentPage = 'classes';
 let selectedClassIdx = 0;
-let config = normalizeConfig({});
+
+// fullConfig giữ toàn bộ dữ liệu gốc trong config.json (để gộp khi lưu không mất lớp người kia)
+let fullConfig = normalizeConfig({});
+// userClasses CHỈ chứa các lớp có owner_uid === currentUser.uid (hiển thị & thao tác trên UI)
+let userClasses = [];
+
 let currentFileSha = null;
 let isDirty = false;
 let sharedMeta = { updated_at: '', updated_by: '' };
 
-// Thông tin kết nối GitHub giữ trong bộ nhớ phiên làm việc (lấy từ Firestore sau khi đăng nhập)
 let credentials = {
   repo: hasFixedRepo() ? FIXED_REPO_SETTINGS.repo : '',
   path: FIXED_REPO_SETTINGS.path || 'config.json',
   token: ''
 };
+
+function currentUserIsAdmin() {
+  return isAdminUid(currentUser?.uid || '');
+}
 
 function setViewMode(mode, { notConfigured = false } = {}) {
   const loadingEl = document.getElementById('authLoading');
@@ -80,10 +94,14 @@ function updateConnStatus(connected = null) {
 
   if (connected === true) {
     el.classList.add('connected');
-    textEl.textContent = `Đã nối: ${credentials.repo.split('/')[1] || credentials.repo}`;
+    textEl.textContent = currentUserIsAdmin()
+      ? `Đã nối: ${credentials.repo.split('/')[1] || credentials.repo}`
+      : 'Đã nối Bot dùng chung';
   } else if (!hasCreds) {
     el.classList.remove('connected');
-    textEl.textContent = 'Cần lưu kết nối GitHub';
+    textEl.textContent = currentUserIsAdmin()
+      ? 'Cần lưu kết nối GitHub'
+      : 'Chờ quản trị viên nối Bot';
   } else {
     el.classList.remove('connected');
     textEl.textContent = 'Đang đồng bộ GitHub...';
@@ -93,14 +111,16 @@ function updateConnStatus(connected = null) {
 function updateLastSyncMeta() {
   const el = document.getElementById('lastSyncMeta');
   if (!el) return;
-  if (!config.updated_at) {
+  if (!fullConfig.updated_at) {
     el.classList.add('hidden');
     el.textContent = '';
     return;
   }
-  const timeStr = new Date(config.updated_at).toLocaleString('vi-VN');
-  const who = config.updated_by ? ` (${config.updated_by})` : '';
-  el.textContent = `Lưu gần nhất: ${timeStr}${who}`;
+  const timeStr = new Date(fullConfig.updated_at).toLocaleString('vi-VN');
+  const showWho = currentUserIsAdmin() && fullConfig.updated_by;
+  el.textContent = showWho
+    ? `Lưu gần nhất: ${timeStr} (${fullConfig.updated_by})`
+    : `Lưu gần nhất: ${timeStr}`;
   el.classList.remove('hidden');
 }
 
@@ -166,10 +186,18 @@ function renderCurrentPage() {
   if (!currentUser) return;
   const container = document.getElementById('pageContent');
   const meta = PAGE_META[currentPage];
+
+  // viewConfig chỉ chứa danh sách lớp thuộc tài khoản đang đăng nhập
+  const viewConfig = {
+    ...fullConfig,
+    classes: userClasses
+  };
+
   meta.render(container, {
-    config,
+    config: viewConfig,
     credentials,
     currentUser,
+    isAdmin: currentUserIsAdmin(),
     sharedMeta,
     selectedClassIdx,
     setSelectedClassIdx: (idx) => {
@@ -187,6 +215,11 @@ function renderCurrentPage() {
 }
 
 async function handleSaveSharedConnection({ repo, path, token }) {
+  if (!currentUserIsAdmin()) {
+    showToast('Chỉ quản trị viên mới có quyền cập nhật kết nối Bot dùng chung.', true);
+    return;
+  }
+
   try {
     const saved = await saveSharedBotConnection({
       repo,
@@ -222,7 +255,9 @@ async function handleSaveSharedConnection({ repo, path, token }) {
 async function loadConfigFromGitHub(redirectAfterSuccess = false) {
   if (!credentials.repo || !credentials.token) {
     updateConnStatus(false);
-    showToast('Chưa có thông tin kết nối GitHub dùng chung. Hãy nhập 1 lần ở mục Kết nối GitHub.', true);
+    if (currentUserIsAdmin()) {
+      showToast('Chưa có thông tin kết nối GitHub dùng chung. Hãy nhập 1 lần ở mục Kết nối GitHub.', true);
+    }
     navigateTo('connection');
     return;
   }
@@ -233,22 +268,35 @@ async function loadConfigFromGitHub(redirectAfterSuccess = false) {
 
     if (result.notFound) {
       currentFileSha = null;
-      config = normalizeConfig({ classes: [createDefaultClass()] });
+      fullConfig = normalizeConfig({ classes: [] });
+      userClasses = [];
+      selectedClassIdx = 0;
       updateConnStatus(true);
       updateLastSyncMeta();
-      markDirty(true);
-      showToast('Kết nối thành công! Chưa có file config.json, sẽ tạo mới khi bạn bấm Lưu.');
+      markDirty(false);
+      showToast('Kết nối thành công! Chưa có file config.json, sẽ tạo mới khi bạn thêm lớp và bấm Lưu.');
       if (redirectAfterSuccess) navigateTo('classes');
       else renderCurrentPage();
       return;
     }
 
     currentFileSha = result.sha;
-    config = normalizeConfig(result.data);
+    fullConfig = normalizeConfig(result.data);
+    userClasses = filterClassesForOwner(fullConfig.classes, currentUser?.uid || '');
+    selectedClassIdx = Math.min(selectedClassIdx, Math.max(0, userClasses.length - 1));
+
     updateConnStatus(true);
     updateLastSyncMeta();
-    markDirty(false);
-    showToast('Đã đồng bộ cấu hình mới nhất từ GitHub!');
+
+    const migratedCount = fullConfig._migratedLegacyCount || 0;
+    if (migratedCount > 0 && currentUserIsAdmin()) {
+      markDirty(true);
+      showToast(`Đã tự gán ${migratedCount} lớp cũ vào tài khoản của bạn. Bấm "Lưu cấu hình" 1 lần để cố định quyền sở hữu!`);
+    } else {
+      markDirty(false);
+      showToast('Đã đồng bộ danh sách lớp của bạn!');
+    }
+
     if (redirectAfterSuccess) navigateTo('classes');
     else renderCurrentPage();
   } catch (err) {
@@ -256,6 +304,23 @@ async function loadConfigFromGitHub(redirectAfterSuccess = false) {
     showToast(err.message, true);
     if (currentPage === 'connection') renderCurrentPage();
   }
+}
+
+function buildMergedPayload(baseServerConfig) {
+  const isAdmin = currentUserIsAdmin();
+  const baseCfg = stripInternalFields(baseServerConfig);
+  const mergedClasses = mergeClassesForOwner(baseServerConfig.classes, userClasses, currentUser);
+
+  return {
+    ...baseCfg,
+    version: 2,
+    timezone: baseCfg.timezone || 'Asia/Ho_Chi_Minh',
+    default_rules: isAdmin ? fullConfig.default_rules : baseCfg.default_rules,
+    classes: mergedClasses,
+    updated_at: new Date().toISOString(),
+    updated_by: currentUser?.email || '',
+    updated_by_uid: currentUser?.uid || ''
+  };
 }
 
 async function saveConfigToGitHub() {
@@ -266,24 +331,58 @@ async function saveConfigToGitHub() {
     return;
   }
 
-  config.updated_at = new Date().toISOString();
-  config.updated_by = currentUser.email || '';
-  config.version = 2;
+  const initialPayload = buildMergedPayload(fullConfig);
 
   try {
     currentFileSha = await pushConfigFile({
       ...credentials,
       sha: currentFileSha,
-      payload: config,
+      payload: initialPayload,
       authorEmail: currentUser.email || ''
     });
+    fullConfig = normalizeConfig(initialPayload);
+    userClasses = filterClassesForOwner(fullConfig.classes, currentUser.uid);
     setConflictBanner(false);
     updateConnStatus(true);
     updateLastSyncMeta();
     markDirty(false);
-    showToast('Đã lưu toàn bộ cấu hình lên GitHub thành công!');
+    showToast('Đã lưu cấu hình lớp của bạn lên GitHub thành công!');
   } catch (err) {
     if (err?.code === 'SHA_CONFLICT') {
+      // Thử tự động gộp an toàn nếu người vừa lưu là TÀI KHOẢN KHÁC (2 người tách owner_uid không đụng nhau)
+      try {
+        const latestRes = await fetchConfigFile(credentials);
+        if (!latestRes.notFound && latestRes.data) {
+          const latestCfg = normalizeConfig(latestRes.data);
+          const sameAccountConflict =
+            (latestCfg.updated_by_uid && latestCfg.updated_by_uid === currentUser.uid) ||
+            (!latestCfg.updated_by_uid && latestCfg.updated_by === currentUser.email);
+
+          if (!sameAccountConflict) {
+            const mergedRetryPayload = buildMergedPayload(latestCfg);
+            currentFileSha = await pushConfigFile({
+              ...credentials,
+              sha: latestRes.sha,
+              payload: mergedRetryPayload,
+              authorEmail: currentUser.email || ''
+            });
+            fullConfig = normalizeConfig(mergedRetryPayload);
+            userClasses = filterClassesForOwner(fullConfig.classes, currentUser.uid);
+            setConflictBanner(false);
+            updateConnStatus(true);
+            updateLastSyncMeta();
+            markDirty(false);
+            showToast('Tài khoản kia vừa lưu song song — đã tự gộp an toàn mà không mất lớp nào!');
+            return;
+          }
+        }
+      } catch (mergeErr) {
+        if (mergeErr?.code !== 'SHA_CONFLICT') {
+          showToast(mergeErr.message || 'Không thể tự gộp cấu hình.', true);
+          return;
+        }
+      }
+
       setConflictBanner(true);
     }
     showToast(err.message, true);
@@ -354,7 +453,11 @@ async function bootstrapSharedState() {
       updateConnStatus(false);
       replaceRoute('connection');
       applyRoute({ page: 'connection', param: null });
-      showToast('Đăng nhập thành công! Hãy lưu Repo & GitHub Token 1 lần lên Firebase để dùng chung.');
+      showToast(
+        currentUserIsAdmin()
+          ? 'Đăng nhập thành công! Hãy lưu Repo & GitHub Token 1 lần lên Firebase để dùng chung.'
+          : 'Quản trị viên chưa thiết lập kết nối Bot dùng chung trên Firebase.'
+      );
     }
   } catch (err) {
     if (err?.code === 'permission-denied') {
@@ -372,7 +475,9 @@ async function bootstrapSharedState() {
 
 function clearSessionMemory() {
   currentUser = null;
-  config = normalizeConfig({});
+  fullConfig = normalizeConfig({});
+  userClasses = [];
+  selectedClassIdx = 0;
   currentFileSha = null;
   sharedMeta = { updated_at: '', updated_by: '' };
   credentials = {
