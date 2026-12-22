@@ -322,7 +322,7 @@ export function renderMappingPage(container, ctx) {
       <div class="info-box">
         <strong>Cách dùng nhanh cho 2 kiểu bảng phổ biến:</strong><br/>
         • <strong>Bảng 2 cột/buổi (<code>DD1 | Lesson 1 | DD2 | Lesson 2</code>):</strong> Chọn chế độ <strong>Tự khớp tiêu đề có sẵn trên Sheet</strong> là xong, không cần khai báo bảng bên trên.<br/>
-        • <strong>Bảng 3 cột/buổi (<code>DD | CB / Prep | VN / HW</code>):</strong> Đặt dòng Header vào dòng chứa <code>CB</code>/<code>VN</code> (vd: <code>14</code>), chọn chế độ <strong>Chỉ điền đúng các buổi đã khai báo (`manual`)</strong>, chuyển sang tab <strong>2 cột / buổi</strong> bên trên rồi bấm tạo — Bot tự điền <code>v</code> / <code>x</code> cho cột <code>Prep</code>, <code>v</code> / <code>0</code> cho cột <code>HW</code> và né toàn bộ cột điểm danh trong 1 lần quét duy nhất. (Chỉ tạo đúng số buổi đang có sẵn cột trên Sheet để tránh lỗi vượt giới hạn cột.)
+        • <strong>Bảng 3 cột/buổi (<code>DD | CB / Prep | VN / HW</code>):</strong> Đặt dòng Header vào dòng chứa <code>CB</code>/<code>VN</code> (vd: <code>14</code>), chọn chế độ <strong>Chỉ điền đúng các buổi đã khai báo (<code>manual</code>)</strong>, chuyển sang tab <strong>2 cột / buổi</strong> bên trên rồi bấm tạo — Bot tự điền <code>v</code> / <code>x</code> cho cột <code>Prep</code>, <code>v</code> / <code>0</code> cho cột <code>HW</code> và né toàn bộ cột điểm danh trong 1 lần quét duy nhất. (Chỉ tạo đúng số buổi đang có sẵn cột trên Sheet để tránh lỗi vượt giới hạn cột.)
       </div>
     </div>
   `;
