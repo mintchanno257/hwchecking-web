@@ -1,10 +1,13 @@
-// Trang con 3: Cấu hình cấu trúc cột Sheet & Ánh xạ từng buổi học (v3.2 - Gộp Prep & HW chung 1 thẻ, nhãn trạng thái riêng từng dòng)
+// Trang con 3: Cấu hình cấu trúc cột Sheet & Ánh xạ từng buổi học (v3.3 - Prep/HW chung 1 thẻ, bảo vệ ô BL/CL/A/-, dừng bảng phụ & mẫu 3 cụm PTD-E191026)
 
 import { colLetterToIndex, indexToColLetter, escapeHtml } from '../../core/urlParser.js';
-import { normalizeMappingStatusLabels } from '../../core/stateManager.js';
+import { normalizeMappingStatusLabels, normalizeProtectedValues } from '../../core/stateManager.js';
 import { showToast } from '../../core/toast.js';
 
 let activeGenMode = 'pair'; // 'single' | 'pair'
+
+const PTD_STOP_MARKER_DEFAULT = 'DANH SÁCH HỌC VIÊN DỪNG HỌC, CHUYỂN LỚP';
+const PTD_PROTECTED_DEFAULT = ['BL', 'CL', 'A', '-'];
 
 function getEffectiveClassLabels(config, cls) {
   if (cls?.use_custom_rules && cls?.custom_rules?.status_labels) {
@@ -16,6 +19,53 @@ function getEffectiveClassLabels(config, cls) {
     MISSING: 'Thiếu',
     PENDING: ''
   };
+}
+
+function buildPairRows({ startNum, count, startCol, step, prefix1, miss1, prefix2, miss2, onTime, late }) {
+  const startIdx = colLetterToIndex(startCol);
+  const rows = [];
+  for (let i = 0; i < count; i++) {
+    const num = startNum + i;
+    const col1 = indexToColLetter(startIdx + i * step);
+    const col2 = indexToColLetter(startIdx + i * step + 1);
+
+    const sl1 = normalizeMappingStatusLabels({
+      ON_TIME: onTime,
+      LATE: late,
+      MISSING: miss1
+    });
+    const sl2 = normalizeMappingStatusLabels({
+      ON_TIME: onTime,
+      LATE: late,
+      MISSING: miss2
+    });
+
+    const r1 = { keyword: `${prefix1}${num}`, column: col1, label: '' };
+    if (sl1) r1.status_labels = sl1;
+
+    const r2 = { keyword: `${prefix2}${num}`, column: col2, label: '' };
+    if (sl2) r2.status_labels = sl2;
+
+    rows.push(r1, r2);
+  }
+  return rows;
+}
+
+function buildPtd22Mappings({ prefix1 = 'Prep ', miss1 = 'x', prefix2 = 'HW ', miss2 = '0', onTime = 'v', late = 'v' } = {}) {
+  const clusters = [
+    { startNum: 1, count: 7, startCol: 'L', step: 3 },   // L/M .. AD/AE (né AF = Mock Test 1)
+    { startNum: 8, count: 6, startCol: 'AH', step: 3 },  // AH/AI .. AW/AX (né AY = Mock Test 2)
+    { startNum: 14, count: 9, startCol: 'BA', step: 3 }  // BA/BB .. BY/BZ (dừng trước CA = Final test)
+  ];
+  return clusters.flatMap((c) => buildPairRows({
+    ...c,
+    prefix1,
+    miss1,
+    prefix2,
+    miss2,
+    onTime,
+    late
+  }));
 }
 
 function buildPairPreviewText({ prefix1, miss1, prefix2, miss2, onTime, late, startNum, count, startCol, step }) {
@@ -68,6 +118,7 @@ export function renderMappingPage(container, ctx) {
   const cls = config.classes[safeIdx];
   const sc = cls.sheet_config;
   const classLabels = getEffectiveClassLabels(config, cls);
+  const protectedText = normalizeProtectedValues(sc.protected_values).join(', ');
 
   const classOptions = config.classes.map((c, i) =>
     `<option value="${i}" ${i === safeIdx ? 'selected' : ''}>Lớp #${i + 1}: ${escapeHtml(c.class_name || 'Chưa đặt tên')} (Tab: ${escapeHtml(c.sheet_config.tab_name || 'Sheet1')})</option>`
@@ -131,7 +182,7 @@ export function renderMappingPage(container, ctx) {
 
     <div class="card card-accent">
       <div class="card-header">
-        <span class="card-title">1. Vị trí danh sách học viên trên Sheet</span>
+        <span class="card-title">1. Vị trí danh sách học viên & vùng bảo vệ trên Sheet</span>
       </div>
       <div class="grid-4">
         <div class="form-group">
@@ -173,6 +224,21 @@ export function renderMappingPage(container, ctx) {
           <label>Cột bắt đầu vùng BTVN</label>
           <input type="text" id="scStartHwCol" value="${escapeHtml(sc.start_assignment_col)}" placeholder="vd: E hoặc L" />
           <span class="hint">Bot chỉ quét tiêu đề/điền từ cột này trở sang phải</span>
+        </div>
+      </div>
+
+      <div class="grid-2 safety-grid">
+        <div class="form-group">
+          <label>Dừng quét khi gặp dòng chứa chữ (tùy chọn)</label>
+          <input type="text" id="scStopMarker" value="${escapeHtml(sc.stop_row_marker || '')}"
+            placeholder="vd: DANH SÁCH HỌC VIÊN DỪNG HỌC, CHUYỂN LỚP" />
+          <span class="hint">Gặp dòng nào có chứa cụm chữ này, Bot sẽ dừng ngay (không điền xuống bảng phụ phía dưới). Để trống = quét hết trang.</span>
+        </div>
+        <div class="form-group">
+          <label>Giữ nguyên ô đang có ký hiệu (cách nhau bằng dấu phẩy)</label>
+          <input type="text" id="scProtectedValues" value="${escapeHtml(protectedText)}"
+            placeholder="vd: BL, CL, A, -" />
+          <span class="hint">Không phân biệt hoa/thường. Bot giữ nguyên ô có sẵn ký hiệu này; các nhãn <code>x</code>/<code>0</code>/<code>v</code> vẫn tự cập nhật bình thường khi học viên nộp bù.</span>
         </div>
       </div>
     </div>
@@ -297,6 +363,15 @@ export function renderMappingPage(container, ctx) {
           </div>
 
           <div class="qg-preview" id="qgpPreview"></div>
+
+          <div class="preset-bar">
+            <div class="preset-bar-text">
+              <strong>Mẫu 1 chạm cho bảng PTD-E191026 (22 buổi, 3 cụm):</strong> tự đặt Header <code>14</code>, HV <code>15</code>, Email <code>F</code>, điền 44 dòng né cột <code>Mock Test</code> (<code>AF</code>, <code>AY</code>, <code>CA</code>), dừng tại <code>DANH SÁCH HỌC VIÊN DỪNG HỌC, CHUYỂN LỚP</code> và bảo vệ <code>BL, CL, A, -</code>.
+            </div>
+            <button type="button" class="btn-primary btn-sm" id="btnPresetPtd22">
+              📋 Nạp mẫu PTD-E191026 (22 buổi)
+            </button>
+          </div>
         </div>
       </div>
 
@@ -322,7 +397,7 @@ export function renderMappingPage(container, ctx) {
       <div class="info-box">
         <strong>Cách dùng nhanh cho 2 kiểu bảng phổ biến:</strong><br/>
         • <strong>Bảng 2 cột/buổi (<code>DD1 | Lesson 1 | DD2 | Lesson 2</code>):</strong> Chọn chế độ <strong>Tự khớp tiêu đề có sẵn trên Sheet</strong> là xong, không cần khai báo bảng bên trên.<br/>
-        • <strong>Bảng 3 cột/buổi (<code>DD | CB / Prep | VN / HW</code>):</strong> Đặt dòng Header vào dòng chứa <code>CB</code>/<code>VN</code> (vd: <code>14</code>), chọn chế độ <strong>Chỉ điền đúng các buổi đã khai báo (<code>manual</code>)</strong>, chuyển sang tab <strong>2 cột / buổi</strong> bên trên rồi bấm tạo — Bot tự điền <code>v</code> / <code>x</code> cho cột <code>Prep</code>, <code>v</code> / <code>0</code> cho cột <code>HW</code> và né toàn bộ cột điểm danh trong 1 lần quét duy nhất. (Chỉ tạo đúng số buổi đang có sẵn cột trên Sheet để tránh lỗi vượt giới hạn cột.)
+        • <strong>Bảng 3 cột/buổi có Mock Test xen ngang (như <code>PTD-E191026</code>):</strong> Mở tab <strong>2 cột / buổi</strong> bên trên và bấm <strong>Nạp mẫu PTD-E191026 (22 buổi)</strong> (hoặc dùng tạo cụm + <strong>+ Nối thêm buổi</strong>). Bot tự điền cho mọi học viên có email phía trên bảng phụ dừng học, bảo vệ ô <code>BL</code> / <code>CL</code> / <code>A</code> / <code>-</code> và bỏ qua toàn bộ cột điểm danh &amp; Mock Test.
       </div>
     </div>
   `;
@@ -349,6 +424,14 @@ export function renderMappingPage(container, ctx) {
   });
   container.querySelector('#scMatchBy').addEventListener('change', (e) => { sc.match_by = e.target.value; markDirty(); });
   container.querySelector('#scMappingMode').addEventListener('change', (e) => { sc.mapping_mode = e.target.value; markDirty(); });
+  container.querySelector('#scStopMarker').addEventListener('input', (e) => {
+    sc.stop_row_marker = e.target.value.trim();
+    markDirty();
+  });
+  container.querySelector('#scProtectedValues').addEventListener('input', (e) => {
+    sc.protected_values = normalizeProtectedValues(e.target.value);
+    markDirty();
+  });
 
   // Chuyển tab quick-gen
   container.querySelectorAll('[data-qgtab]').forEach(tabBtn => {
@@ -427,33 +510,7 @@ export function renderMappingPage(container, ctx) {
   // Helper tạo danh sách dòng 2 cột/buổi (Prep + HW)
   const runPairGen = (append) => {
     const p = readPairForm();
-    const startIdx = colLetterToIndex(p.startCol);
-
-    const newRows = [];
-    for (let i = 0; i < p.count; i++) {
-      const num = p.startNum + i;
-      const col1 = indexToColLetter(startIdx + i * p.step);
-      const col2 = indexToColLetter(startIdx + i * p.step + 1);
-
-      const sl1 = normalizeMappingStatusLabels({
-        ON_TIME: p.onTime,
-        LATE: p.late,
-        MISSING: p.miss1
-      });
-      const sl2 = normalizeMappingStatusLabels({
-        ON_TIME: p.onTime,
-        LATE: p.late,
-        MISSING: p.miss2
-      });
-
-      const r1 = { keyword: `${p.prefix1}${num}`, column: col1, label: '' };
-      if (sl1) r1.status_labels = sl1;
-
-      const r2 = { keyword: `${p.prefix2}${num}`, column: col2, label: '' };
-      if (sl2) r2.status_labels = sl2;
-
-      newRows.push(r1, r2);
-    }
+    const newRows = buildPairRows(p);
 
     if (append) {
       sc.column_mappings = [...sc.column_mappings, ...newRows];
@@ -470,6 +527,35 @@ export function renderMappingPage(container, ctx) {
 
   container.querySelector('#btnPairReplace').addEventListener('click', () => runPairGen(false));
   container.querySelector('#btnPairAppend').addEventListener('click', () => runPairGen(true));
+
+  // Nạp mẫu 1 chạm PTD-E191026 (22 buổi, 3 cụm né AF, AY, CA + dừng bảng phụ + bảo vệ ô)
+  container.querySelector('#btnPresetPtd22').addEventListener('click', () => {
+    if (sc.column_mappings.length > 0) {
+      if (!confirm('Nạp mẫu PTD-E191026 sẽ ghi đè cấu hình cột và bảng ánh xạ hiện tại của lớp này. Tiếp tục?')) {
+        return;
+      }
+    }
+    const p = readPairForm();
+    sc.header_row = 14;
+    sc.student_start_row = 15;
+    sc.student_identifier_col = 'F';
+    sc.match_by = 'email';
+    sc.mapping_mode = 'manual';
+    sc.start_assignment_col = 'L';
+    sc.stop_row_marker = PTD_STOP_MARKER_DEFAULT;
+    sc.protected_values = [...PTD_PROTECTED_DEFAULT];
+    sc.column_mappings = buildPtd22Mappings({
+      prefix1: p.prefix1 || 'Prep ',
+      miss1: p.miss1 || 'x',
+      prefix2: p.prefix2 || 'HW ',
+      miss2: p.miss2 || '0',
+      onTime: p.onTime || 'v',
+      late: p.late || 'v'
+    });
+    markDirty();
+    rerender();
+    showToast('Đã nạp mẫu PTD-E191026 (22 buổi, né Mock Test AF/AY/CA, dừng bảng phụ & bảo vệ BL/CL/A/-)!');
+  });
 
   // Thêm 1 dòng thủ công
   container.querySelector('#btnAddMap').addEventListener('click', () => {

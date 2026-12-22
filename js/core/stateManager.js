@@ -1,4 +1,4 @@
-// Module quản lý trạng thái cấu hình, tách lớp theo tài khoản (owner_uid), gộp an toàn & chuẩn hóa nhãn riêng từng buổi (v3.2)
+// Module quản lý trạng thái cấu hình, tách lớp theo tài khoản (owner_uid), nhãn riêng từng buổi, bảo vệ ô & dừng quét bảng phụ (v3.3)
 
 import { LEGACY_OWNER_UID } from './ownerConfig.js';
 
@@ -43,6 +43,26 @@ export function normalizeColumnMapping(item) {
   return out;
 }
 
+export function normalizeProtectedValues(raw) {
+  let items = [];
+  if (Array.isArray(raw)) {
+    items = raw;
+  } else if (typeof raw === 'string') {
+    items = raw.split(',');
+  }
+  const seen = new Set();
+  const result = [];
+  for (const item of items) {
+    const trimmed = String(item ?? '').trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
 export function createDefaultClass(ownerUid = '', ownerEmail = '') {
   return {
     id: 'cls_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
@@ -65,6 +85,8 @@ export function createDefaultClass(ownerUid = '', ownerEmail = '') {
       match_by: 'email',
       mapping_mode: 'hybrid',
       start_assignment_col: 'D',
+      stop_row_marker: '',
+      protected_values: [],
       column_mappings: []
     }
   };
@@ -128,6 +150,8 @@ export function normalizeConfig(raw) {
         header_row: headerRow,
         student_start_row: Number(cls?.sheet_config?.student_start_row || (headerRow + 1)),
         mapping_mode: cls?.sheet_config?.mapping_mode || 'hybrid',
+        stop_row_marker: String(cls?.sheet_config?.stop_row_marker ?? '').trim(),
+        protected_values: normalizeProtectedValues(cls?.sheet_config?.protected_values),
         column_mappings: rawMappings.map(normalizeColumnMapping)
       }
     };

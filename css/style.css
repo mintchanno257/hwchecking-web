@@ -1148,3 +1148,28 @@ input[readonly] {
   padding: 1px 7px;
   margin-left: 6px;
 }
+/* === v3.3: Khung nạp nhanh mẫu 3 cụm A&U + bảo vệ ô & dừng bảng phụ === */
+.preset-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--primary-border);
+}
+
+.preset-bar-text {
+  font-size: 0.76rem;
+  color: var(--primary-dark);
+  line-height: 1.45;
+  flex: 1;
+  min-width: 220px;
+}
+
+.safety-grid {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border);
+}
