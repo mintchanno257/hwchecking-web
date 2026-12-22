@@ -1,6 +1,7 @@
-// Module quản lý trạng thái cấu hình, tách lớp theo tài khoản (owner_uid), nhãn riêng từng buổi, bảo vệ ô & dừng quét bảng phụ (v3.3)
+// Module quản lý trạng thái cấu hình, tách lớp theo tài khoản (owner_uid), nhãn riêng từng buổi, bảo vệ ô, dừng bảng phụ & cột né Mini Test (v3.4)
 
 import { LEGACY_OWNER_UID } from './ownerConfig.js';
+import { colLetterToIndex, indexToColLetter } from './urlParser.js';
 
 export function createDefaultRules() {
   return {
@@ -63,6 +64,46 @@ export function normalizeProtectedValues(raw) {
   return result;
 }
 
+export function normalizeExcludedCols(raw) {
+  let tokens = [];
+  if (Array.isArray(raw)) {
+    tokens = raw.flatMap((x) => String(x ?? '').split(/[,;\s]+/));
+  } else if (typeof raw === 'string') {
+    tokens = raw.split(/[,;\s]+/);
+  }
+
+  const indexSet = new Set();
+  const colRegex = /^[A-Z]{1,3}$/;
+  const rangeRegex = /^([A-Z]{1,3})[-:]([A-Z]{1,3})$/;
+
+  for (const rawTok of tokens) {
+    const tok = String(rawTok || '').trim().toUpperCase();
+    if (!tok) continue;
+
+    const rangeMatch = tok.match(rangeRegex);
+    if (rangeMatch) {
+      const a = colLetterToIndex(rangeMatch[1]);
+      const b = colLetterToIndex(rangeMatch[2]);
+      const start = Math.min(a, b);
+      const end = Math.max(a, b);
+      if (end - start <= 200) {
+        for (let i = start; i <= end; i++) {
+          indexSet.add(i);
+        }
+      }
+      continue;
+    }
+
+    if (colRegex.test(tok)) {
+      indexSet.add(colLetterToIndex(tok));
+    }
+  }
+
+  return Array.from(indexSet)
+    .sort((a, b) => a - b)
+    .map((idx) => indexToColLetter(idx));
+}
+
 export function createDefaultClass(ownerUid = '', ownerEmail = '') {
   return {
     id: 'cls_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
@@ -87,6 +128,7 @@ export function createDefaultClass(ownerUid = '', ownerEmail = '') {
       start_assignment_col: 'D',
       stop_row_marker: '',
       protected_values: [],
+      excluded_cols: [],
       column_mappings: []
     }
   };
@@ -152,6 +194,7 @@ export function normalizeConfig(raw) {
         mapping_mode: cls?.sheet_config?.mapping_mode || 'hybrid',
         stop_row_marker: String(cls?.sheet_config?.stop_row_marker ?? '').trim(),
         protected_values: normalizeProtectedValues(cls?.sheet_config?.protected_values),
+        excluded_cols: normalizeExcludedCols(cls?.sheet_config?.excluded_cols),
         column_mappings: rawMappings.map(normalizeColumnMapping)
       }
     };

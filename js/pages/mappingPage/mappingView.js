@@ -1,13 +1,18 @@
-// Trang con 3: Cấu hình cấu trúc cột Sheet & Ánh xạ từng buổi học (v3.3 - Prep/HW chung 1 thẻ, bảo vệ ô BL/CL/A/-, dừng bảng phụ & mẫu 3 cụm PTD-E191026)
+// Trang con 3: Cấu hình cấu trúc cột Sheet & Ánh xạ từng buổi học (v3.4 - Thêm ô điền các cột né Mini Test/Mock Test, tự né khi tạo nhanh & chặn cứng trong Bot)
 
 import { colLetterToIndex, indexToColLetter, escapeHtml } from '../../core/urlParser.js';
-import { normalizeMappingStatusLabels, normalizeProtectedValues } from '../../core/stateManager.js';
+import {
+  normalizeMappingStatusLabels,
+  normalizeProtectedValues,
+  normalizeExcludedCols
+} from '../../core/stateManager.js';
 import { showToast } from '../../core/toast.js';
 
 let activeGenMode = 'pair'; // 'single' | 'pair'
 
 const PTD_STOP_MARKER_DEFAULT = 'DANH SÁCH HỌC VIÊN DỪNG HỌC, CHUYỂN LỚP';
 const PTD_PROTECTED_DEFAULT = ['BL', 'CL', 'A', '-'];
+const PTD_EXCLUDED_COLS_DEFAULT = ['AF', 'AY', 'CA'];
 
 function getEffectiveClassLabels(config, cls) {
   if (cls?.use_custom_rules && cls?.custom_rules?.status_labels) {
@@ -21,13 +26,67 @@ function getEffectiveClassLabels(config, cls) {
   };
 }
 
-function buildPairRows({ startNum, count, startCol, step, prefix1, miss1, prefix2, miss2, onTime, late }) {
-  const startIdx = colLetterToIndex(startCol);
+function getExcludedIndexSet(excludedCols) {
+  return new Set(normalizeExcludedCols(excludedCols).map((col) => colLetterToIndex(col)));
+}
+
+// Tìm vị trí bắt đầu cụm buổi tiếp theo không chạm vào bất kỳ cột nào trong excludedSet
+function findNextCleanBlockStart(cursorIdx, leadCols, blockWidth, excludedSet, skippedSet) {
+  let pos = cursorIdx;
+  let guard = 0;
+  while (guard < 500) {
+    guard += 1;
+    let maxExcl = -1;
+    const winStart = Math.max(0, pos - leadCols);
+    const winEnd = pos + blockWidth - 1;
+    for (let k = winStart; k <= winEnd; k++) {
+      if (excludedSet.has(k)) {
+        skippedSet.add(indexToColLetter(k));
+        if (k > maxExcl) maxExcl = k;
+      }
+    }
+    if (maxExcl === -1) return pos;
+    pos = maxExcl + 1 + leadCols;
+  }
+  return pos;
+}
+
+function buildSingleRows({ prefix, startNum, count, startCol, step, singleMiss, excludedCols }) {
+  const excludedSet = getExcludedIndexSet(excludedCols);
+  const skippedSet = new Set();
+  const leadCols = Math.max(0, step - 1);
+  let cursor = colLetterToIndex(startCol || 'E');
   const rows = [];
+
   for (let i = 0; i < count; i++) {
+    cursor = findNextCleanBlockStart(cursor, leadCols, 1, excludedSet, skippedSet);
+    const row = {
+      keyword: `${prefix}${startNum + i}`,
+      column: indexToColLetter(cursor),
+      label: ''
+    };
+    if (singleMiss) {
+      row.status_labels = { MISSING: singleMiss };
+    }
+    rows.push(row);
+    cursor += step;
+  }
+
+  return { rows, skipped: Array.from(skippedSet) };
+}
+
+function buildPairRows({ startNum, count, startCol, step, prefix1, miss1, prefix2, miss2, onTime, late, excludedCols }) {
+  const excludedSet = getExcludedIndexSet(excludedCols);
+  const skippedSet = new Set();
+  const leadCols = Math.max(0, step - 2);
+  let cursor = colLetterToIndex(startCol || 'L');
+  const rows = [];
+
+  for (let i = 0; i < count; i++) {
+    cursor = findNextCleanBlockStart(cursor, leadCols, 2, excludedSet, skippedSet);
     const num = startNum + i;
-    const col1 = indexToColLetter(startIdx + i * step);
-    const col2 = indexToColLetter(startIdx + i * step + 1);
+    const col1 = indexToColLetter(cursor);
+    const col2 = indexToColLetter(cursor + 1);
 
     const sl1 = normalizeMappingStatusLabels({
       ON_TIME: onTime,
@@ -47,42 +106,46 @@ function buildPairRows({ startNum, count, startCol, step, prefix1, miss1, prefix
     if (sl2) r2.status_labels = sl2;
 
     rows.push(r1, r2);
+    cursor += step;
   }
-  return rows;
+
+  return { rows, skipped: Array.from(skippedSet) };
 }
 
-function buildPtd22Mappings({ prefix1 = 'Prep ', miss1 = 'x', prefix2 = 'HW ', miss2 = '0', onTime = 'v', late = 'v' } = {}) {
-  const clusters = [
-    { startNum: 1, count: 7, startCol: 'L', step: 3 },   // L/M .. AD/AE (né AF = Mock Test 1)
-    { startNum: 8, count: 6, startCol: 'AH', step: 3 },  // AH/AI .. AW/AX (né AY = Mock Test 2)
-    { startNum: 14, count: 9, startCol: 'BA', step: 3 }  // BA/BB .. BY/BZ (dừng trước CA = Final test)
-  ];
-  return clusters.flatMap((c) => buildPairRows({
-    ...c,
-    prefix1,
-    miss1,
-    prefix2,
-    miss2,
-    onTime,
-    late
-  }));
-}
-
-function buildPairPreviewText({ prefix1, miss1, prefix2, miss2, onTime, late, startNum, count, startCol, step }) {
-  const baseIdx = colLetterToIndex(startCol || 'L');
-  const shown = Math.min(2, count);
-  const parts = [];
-  for (let i = 0; i < shown; i++) {
-    const n = startNum + i;
-    const c1 = indexToColLetter(baseIdx + i * step);
-    const c2 = indexToColLetter(baseIdx + i * step + 1);
-    parts.push(`Buổi ${n}: <strong>${escapeHtml(prefix1)}${n}</strong>→<code>${c1}</code> (Thiếu: <code>${escapeHtml(miss1 || 'mặc định')}</code>), <strong>${escapeHtml(prefix2)}${n}</strong>→<code>${c2}</code> (Thiếu: <code>${escapeHtml(miss2 || 'mặc định')}</code>)`);
-  }
-  const doneHint = onTime || late
-    ? ` • Đúng hạn: <code>${escapeHtml(onTime || 'mặc định')}</code>, Muộn: <code>${escapeHtml(late || 'mặc định')}</code>`
+function buildSinglePreviewText(params) {
+  const { rows, skipped } = buildSingleRows(params);
+  if (rows.length === 0) return '';
+  const sampleHead = rows.slice(0, 3).map((r) => `<strong>${escapeHtml(r.keyword)}</strong>→<code>${r.column}</code>`).join(', ');
+  const tail = rows.length > 3 ? ` … <strong>${escapeHtml(rows[rows.length - 1].keyword)}</strong>→<code>${rows[rows.length - 1].column}</code>` : '';
+  const skipNote = skipped.length > 0
+    ? ` &nbsp;|&nbsp; <strong style="color:var(--success);">Đã tự né:</strong> <code>${escapeHtml(skipped.join(', '))}</code>`
     : '';
-  const suffix = count > shown ? ` • … đến buổi ${startNum + count - 1}` : '';
-  return `${parts.join(' &nbsp;|&nbsp; ')}${suffix}${doneHint}`;
+  return `${sampleHead}${tail}${skipNote}`;
+}
+
+function buildPairPreviewText(params) {
+  const { rows, skipped } = buildPairRows(params);
+  const totalLessons = Math.floor(rows.length / 2);
+  if (totalLessons === 0) return '';
+
+  const formatLesson = (idx) => {
+    const r1 = rows[idx * 2];
+    const r2 = rows[idx * 2 + 1];
+    return `<strong>${escapeHtml(r1.keyword)}</strong>→<code>${r1.column}</code> / <strong>${escapeHtml(r2.keyword)}</strong>→<code>${r2.column}</code>`;
+  };
+
+  let text = formatLesson(0);
+  if (totalLessons > 1) text += ` &nbsp;|&nbsp; ${formatLesson(1)}`;
+  if (totalLessons > 2) text += ` &nbsp;|&nbsp; … &nbsp;|&nbsp; ${formatLesson(totalLessons - 1)}`;
+
+  const miss1 = params.miss1 || 'mặc định';
+  const miss2 = params.miss2 || 'mặc định';
+  text += ` &nbsp;(Thiếu: <code>${escapeHtml(miss1)}</code> / <code>${escapeHtml(miss2)}</code>)`;
+
+  if (skipped.length > 0) {
+    text += `<br/><strong style="color:var(--success);">Đã tự né cột Mini Test / bỏ qua:</strong> <code>${escapeHtml(skipped.join(', '))}</code>`;
+  }
+  return text;
 }
 
 function setRowStatusLabel(row, key, rawVal) {
@@ -119,25 +182,34 @@ export function renderMappingPage(container, ctx) {
   const sc = cls.sheet_config;
   const classLabels = getEffectiveClassLabels(config, cls);
   const protectedText = normalizeProtectedValues(sc.protected_values).join(', ');
+  const excludedColsList = normalizeExcludedCols(sc.excluded_cols);
+  const excludedColsText = excludedColsList.join(', ');
+  const excludedSet = new Set(excludedColsList);
 
   const classOptions = config.classes.map((c, i) =>
     `<option value="${i}" ${i === safeIdx ? 'selected' : ''}>Lớp #${i + 1}: ${escapeHtml(c.class_name || 'Chưa đặt tên')} (Tab: ${escapeHtml(c.sheet_config.tab_name || 'Sheet1')})</option>`
   ).join('');
 
   const overrideCount = sc.column_mappings.filter(m => m.status_labels && Object.keys(m.status_labels).length > 0).length;
+  const conflictIndices = sc.column_mappings
+    .map((m, i) => (excludedSet.has(String(m.column || '').trim().toUpperCase()) ? i : -1))
+    .filter((i) => i >= 0);
 
   const mappingRowsHtml = sc.column_mappings.length === 0
     ? `<tr><td colspan="7" style="text-align:center; padding: 18px; color: var(--text-muted); font-size:0.84rem; white-space: normal;">Chưa có quy tắc buổi nào. Bấm <strong>"+ Thêm buổi"</strong> hoặc dùng công cụ <strong>"Tạo nhanh"</strong> bên trên (không bắt buộc nếu dùng chế độ <em>Tự khớp tiêu đề sẵn trên Sheet</em>).</td></tr>`
     : sc.column_mappings.map((m, rIdx) => {
         const sl = m.status_labels || {};
+        const colUpper = String(m.column || '').trim().toUpperCase();
+        const isConflict = colUpper && excludedSet.has(colUpper);
         return `
-          <tr>
+          <tr class="${isConflict ? 'row-excluded-conflict' : ''}" data-row-idx="${rIdx}">
             <td style="min-width: 170px;">
               <input type="text" value="${escapeHtml(m.keyword)}" placeholder="vd: Prep 1 hoặc HW 1"
                 data-ridx="${rIdx}" data-mfield="keyword" />
             </td>
-            <td style="width: 82px; min-width: 78px;">
+            <td style="width: 86px; min-width: 82px;">
               <input type="text" value="${escapeHtml(m.column)}" placeholder="vd: L"
+                title="${isConflict ? 'Cột này đang nằm trong danh sách cột né — Bot sẽ bỏ qua!' : ''}"
                 data-ridx="${rIdx}" data-mfield="column" style="text-transform:uppercase; font-weight:600; text-align:center;" />
             </td>
             <td style="min-width: 165px;">
@@ -182,7 +254,7 @@ export function renderMappingPage(container, ctx) {
 
     <div class="card card-accent">
       <div class="card-header">
-        <span class="card-title">1. Vị trí danh sách học viên & vùng bảo vệ trên Sheet</span>
+        <span class="card-title">1. Vị trí danh sách học viên &amp; vùng bảo vệ trên Sheet</span>
       </div>
       <div class="grid-4">
         <div class="form-group">
@@ -216,7 +288,7 @@ export function renderMappingPage(container, ctx) {
           <select id="scMappingMode">
             <option value="sheet_header" ${sc.mapping_mode === 'sheet_header' ? 'selected' : ''}>Tự khớp tiêu đề có sẵn trên Sheet (vd: Lesson 1 — né cột DD)</option>
             <option value="manual" ${sc.mapping_mode === 'manual' ? 'selected' : ''}>Chỉ điền đúng các buổi đã khai báo bên dưới (Prep / HW)</option>
-            <option value="hybrid" ${sc.mapping_mode === 'hybrid' ? 'selected' : ''}>Kết hợp (Ưu tiên buổi đã gán & tiêu đề Sheet, bài mới tự thêm ngang)</option>
+            <option value="hybrid" ${sc.mapping_mode === 'hybrid' ? 'selected' : ''}>Kết hợp (Ưu tiên buổi đã gán &amp; tiêu đề Sheet, bài mới tự thêm ngang)</option>
             <option value="auto" ${sc.mapping_mode === 'auto' ? 'selected' : ''}>Tự động điền ngang hoàn toàn</option>
           </select>
         </div>
@@ -227,18 +299,24 @@ export function renderMappingPage(container, ctx) {
         </div>
       </div>
 
-      <div class="grid-2 safety-grid">
+      <div class="grid-3 safety-grid">
+        <div class="form-group">
+          <label>Các cột né / bỏ qua (Mini Test, Mock Test, Final Test...)</label>
+          <input type="text" id="scExcludedCols" value="${escapeHtml(excludedColsText)}"
+            placeholder="vd: AF, AY, CA (hoặc dải CA-DC)" style="text-transform:uppercase;" />
+          <span class="hint">Nhập chữ cái cột cách nhau bằng dấu phẩy. Bot chặn cứng không ghi vào các cột này, đồng thời công cụ <strong>Tạo nhanh</strong> bên dưới sẽ tự nhảy né qua chúng.</span>
+        </div>
         <div class="form-group">
           <label>Dừng quét khi gặp dòng chứa chữ (tùy chọn)</label>
           <input type="text" id="scStopMarker" value="${escapeHtml(sc.stop_row_marker || '')}"
             placeholder="vd: DANH SÁCH HỌC VIÊN DỪNG HỌC, CHUYỂN LỚP" />
-          <span class="hint">Gặp dòng nào có chứa cụm chữ này, Bot sẽ dừng ngay (không điền xuống bảng phụ phía dưới). Để trống = quét hết trang.</span>
+          <span class="hint">Gặp dòng chứa cụm chữ này, Bot dừng ngay (không điền xuống bảng phụ phía dưới). Để trống = quét hết trang.</span>
         </div>
         <div class="form-group">
-          <label>Giữ nguyên ô đang có ký hiệu (cách nhau bằng dấu phẩy)</label>
+          <label>Giữ nguyên ô đang có ký hiệu (tùy chọn)</label>
           <input type="text" id="scProtectedValues" value="${escapeHtml(protectedText)}"
             placeholder="vd: BL, CL, A, -" />
-          <span class="hint">Không phân biệt hoa/thường. Bot giữ nguyên ô có sẵn ký hiệu này; các nhãn <code>x</code>/<code>0</code>/<code>v</code> vẫn tự cập nhật bình thường khi học viên nộp bù.</span>
+          <span class="hint">Không phân biệt hoa/thường. Bot giữ nguyên ô có sẵn ký hiệu này; các nhãn <code>x</code>/<code>0</code>/<code>v</code> vẫn tự cập nhật khi nộp bù.</span>
         </div>
       </div>
     </div>
@@ -248,6 +326,7 @@ export function renderMappingPage(container, ctx) {
         <span class="card-title">
           2. Ánh xạ Buổi học / Bài tập → Cột cụ thể trên Sheet
           ${overrideCount > 0 ? `<span class="badge-override">${overrideCount} dòng dùng nhãn riêng</span>` : ''}
+          ${conflictIndices.length > 0 ? `<span class="conflict-chip" id="conflictCountBadge">${conflictIndices.length} dòng dính cột né</span>` : `<span class="conflict-chip hidden" id="conflictCountBadge"></span>`}
         </span>
         <div style="display:flex; gap:8px;">
           <button class="btn-outline btn-sm" id="btnClearMaps">Xóa hết</button>
@@ -256,7 +335,7 @@ export function renderMappingPage(container, ctx) {
       </div>
 
       <div class="quick-gen-box">
-        <div class="quick-gen-title">⚡ Tạo nhanh bảng buổi hàng loạt</div>
+        <div class="quick-gen-title">⚡ Tạo nhanh bảng buổi hàng loạt (tự động né các cột Mini Test đã nhập ở mục 1)</div>
 
         <div class="quick-gen-tabs">
           <button type="button" class="qg-tab ${activeGenMode === 'single' ? 'active' : ''}" data-qgtab="single">
@@ -303,6 +382,7 @@ export function renderMappingPage(container, ctx) {
               </div>
             </div>
           </div>
+          <div class="qg-preview" id="qgsPreview"></div>
         </div>
 
         <!-- Chế độ 2 cột/buổi (Prep + HW chung 1 thẻ) -->
@@ -314,7 +394,7 @@ export function renderMappingPage(container, ctx) {
             </div>
             <div class="form-group">
               <label>Số lượng buổi</label>
-              <input type="number" id="qgpCount" min="1" max="60" value="7" />
+              <input type="number" id="qgpCount" min="1" max="60" value="22" />
             </div>
             <div class="form-group">
               <label>Cột bài 1 đầu (vd: CB)</label>
@@ -366,13 +446,18 @@ export function renderMappingPage(container, ctx) {
 
           <div class="preset-bar">
             <div class="preset-bar-text">
-              <strong>Mẫu 1 chạm cho bảng PTD-E191026 (22 buổi, 3 cụm):</strong> tự đặt Header <code>14</code>, HV <code>15</code>, Email <code>F</code>, điền 44 dòng né cột <code>Mock Test</code> (<code>AF</code>, <code>AY</code>, <code>CA</code>), dừng tại <code>DANH SÁCH HỌC VIÊN DỪNG HỌC, CHUYỂN LỚP</code> và bảo vệ <code>BL, CL, A, -</code>.
+              <strong>Mẫu 1 chạm cho bảng PTD-E191026 (22 buổi):</strong> tự đặt Header <code>14</code>, HV <code>15</code>, Email <code>F</code>, điền cột né <code>AF, AY, CA</code> (tự sinh 44 dòng <code>L/M → BY/BZ</code> nhảy qua Mini Test), dừng tại <code>DANH SÁCH HỌC VIÊN DỪNG HỌC, CHUYỂN LỚP</code> và bảo vệ <code>BL, CL, A, -</code>.
             </div>
             <button type="button" class="btn-primary btn-sm" id="btnPresetPtd22">
               📋 Nạp mẫu PTD-E191026 (22 buổi)
             </button>
           </div>
         </div>
+      </div>
+
+      <div class="excluded-conflict-bar ${conflictIndices.length > 0 ? '' : 'hidden'}" id="excludedConflictBar">
+        <span id="excludedConflictText">Phát hiện <strong>${conflictIndices.length} dòng</strong> đang trỏ vào cột né Mini Test (tô đỏ bên dưới). Hãy bấm <strong>Tạo mới mẫu 2 cột</strong> để tự dời lại vị trí, hoặc gỡ các dòng trùng này.</span>
+        <button type="button" class="btn-danger" id="btnRemoveExcludedRows">Gỡ dòng dính cột né</button>
       </div>
 
       <div class="mapping-table-wrap">
@@ -395,12 +480,69 @@ export function renderMappingPage(container, ctx) {
       </div>
 
       <div class="info-box">
-        <strong>Cách dùng nhanh cho 2 kiểu bảng phổ biến:</strong><br/>
-        • <strong>Bảng 2 cột/buổi (<code>DD1 | Lesson 1 | DD2 | Lesson 2</code>):</strong> Chọn chế độ <strong>Tự khớp tiêu đề có sẵn trên Sheet</strong> là xong, không cần khai báo bảng bên trên.<br/>
-        • <strong>Bảng 3 cột/buổi có Mock Test xen ngang (như <code>PTD-E191026</code>):</strong> Mở tab <strong>2 cột / buổi</strong> bên trên và bấm <strong>Nạp mẫu PTD-E191026 (22 buổi)</strong> (hoặc dùng tạo cụm + <strong>+ Nối thêm buổi</strong>). Bot tự điền cho mọi học viên có email phía trên bảng phụ dừng học, bảo vệ ô <code>BL</code> / <code>CL</code> / <code>A</code> / <code>-</code> và bỏ qua toàn bộ cột điểm danh &amp; Mock Test.
+        <strong>Mẹo khi Sheet có cột Mini Test / Mock Test xen ngang:</strong><br/>
+        • Nhập chính xác chữ cái cột Mini Test trên thanh tiêu đề Google Sheets (vd: <code>AF, AY, CA</code>) vào ô <strong>Các cột né / bỏ qua</strong> ở mục 1.<br/>
+        • Sang tab <strong>2 cột / buổi</strong> bên trên, nhập <code>Từ buổi số = 1</code>, <code>Số lượng = 22</code>, <code>Cột bài 1 đầu = L</code>, <code>Bước nhảy = 3</code> rồi bấm <strong>Tạo mới mẫu 2 cột (ghi đè)</strong> — Web sẽ tự nhảy qua tất cả cột Mini Test vừa điền, khỏi cần tự chia cụm bằng tay. Cuối cùng bấm <strong>Lưu cấu hình</strong>.
       </div>
     </div>
   `;
+
+  // Helper đọc form tạo nhanh
+  const readSingleForm = () => ({
+    prefix: container.querySelector('#qgPrefix').value,
+    startNum: Math.max(1, Number(container.querySelector('#qgStartNum').value) || 1),
+    count: Math.min(60, Math.max(1, Number(container.querySelector('#qgCount').value) || 10)),
+    startCol: (container.querySelector('#qgStartCol').value.trim().toUpperCase().replace(/[^A-Z]/g, '')) || 'E',
+    step: Math.min(10, Math.max(1, Number(container.querySelector('#qgStep').value) || 1)),
+    singleMiss: container.querySelector('#qgSingleMiss').value.trim(),
+    excludedCols: sc.excluded_cols || []
+  });
+
+  const readPairForm = () => ({
+    startNum: Math.max(1, Number(container.querySelector('#qgpStartNum').value) || 1),
+    count: Math.min(60, Math.max(1, Number(container.querySelector('#qgpCount').value) || 22)),
+    startCol: (container.querySelector('#qgpStartCol').value.trim().toUpperCase().replace(/[^A-Z]/g, '')) || 'L',
+    step: Math.min(10, Math.max(2, Number(container.querySelector('#qgpStep').value) || 3)),
+    prefix1: container.querySelector('#qgpPrefix1').value,
+    miss1: container.querySelector('#qgpMiss1').value.trim(),
+    prefix2: container.querySelector('#qgpPrefix2').value,
+    miss2: container.querySelector('#qgpMiss2').value.trim(),
+    onTime: container.querySelector('#qgpOnTime').value.trim(),
+    late: container.querySelector('#qgpLate').value.trim(),
+    excludedCols: sc.excluded_cols || []
+  });
+
+  const updatePreviewsAndConflicts = () => {
+    const pSingle = readSingleForm();
+    const elSingle = container.querySelector('#qgsPreview');
+    if (elSingle) elSingle.innerHTML = `Xem trước: ${buildSinglePreviewText(pSingle)}`;
+
+    const pPair = readPairForm();
+    const elPair = container.querySelector('#qgpPreview');
+    if (elPair) elPair.innerHTML = `Xem trước: ${buildPairPreviewText(pPair)}`;
+
+    const exSet = new Set(normalizeExcludedCols(sc.excluded_cols));
+    let countConflicts = 0;
+    container.querySelectorAll('tr[data-row-idx]').forEach((tr) => {
+      const idx = Number(tr.dataset.rowIdx);
+      const colVal = String(sc.column_mappings[idx]?.column || '').trim().toUpperCase();
+      const hit = Boolean(colVal && exSet.has(colVal));
+      tr.classList.toggle('row-excluded-conflict', hit);
+      if (hit) countConflicts += 1;
+    });
+
+    const badge = container.querySelector('#conflictCountBadge');
+    if (badge) {
+      badge.textContent = `${countConflicts} dòng dính cột né`;
+      badge.classList.toggle('hidden', countConflicts === 0);
+    }
+    const bar = container.querySelector('#excludedConflictBar');
+    const barText = container.querySelector('#excludedConflictText');
+    if (bar && barText) {
+      bar.classList.toggle('hidden', countConflicts === 0);
+      barText.innerHTML = `Phát hiện <strong>${countConflicts} dòng</strong> đang trỏ vào cột né Mini Test (tô đỏ bên dưới). Hãy bấm <strong>Tạo mới mẫu 2 cột</strong> để tự dời lại vị trí, hoặc gỡ các dòng trùng này.`;
+    }
+  };
 
   // Chọn lớp
   container.querySelector('#mapClassSelect').addEventListener('change', (e) => {
@@ -424,6 +566,19 @@ export function renderMappingPage(container, ctx) {
   });
   container.querySelector('#scMatchBy').addEventListener('change', (e) => { sc.match_by = e.target.value; markDirty(); });
   container.querySelector('#scMappingMode').addEventListener('change', (e) => { sc.mapping_mode = e.target.value; markDirty(); });
+
+  const exInput = container.querySelector('#scExcludedCols');
+  exInput.addEventListener('input', (e) => {
+    sc.excluded_cols = normalizeExcludedCols(e.target.value);
+    markDirty();
+    updatePreviewsAndConflicts();
+  });
+  exInput.addEventListener('blur', (e) => {
+    sc.excluded_cols = normalizeExcludedCols(e.target.value);
+    e.target.value = sc.excluded_cols.join(', ');
+    updatePreviewsAndConflicts();
+  });
+
   container.querySelector('#scStopMarker').addEventListener('input', (e) => {
     sc.stop_row_marker = e.target.value.trim();
     markDirty();
@@ -443,62 +598,29 @@ export function renderMappingPage(container, ctx) {
     });
   });
 
-  // Live preview cho mẫu 2 cột
-  const readPairForm = () => ({
-    startNum: Math.max(1, Number(container.querySelector('#qgpStartNum').value) || 1),
-    count: Math.min(60, Math.max(1, Number(container.querySelector('#qgpCount').value) || 7)),
-    startCol: (container.querySelector('#qgpStartCol').value.trim().toUpperCase().replace(/[^A-Z]/g, '')) || 'L',
-    step: Math.min(10, Math.max(2, Number(container.querySelector('#qgpStep').value) || 3)),
-    prefix1: container.querySelector('#qgpPrefix1').value,
-    miss1: container.querySelector('#qgpMiss1').value.trim(),
-    prefix2: container.querySelector('#qgpPrefix2').value,
-    miss2: container.querySelector('#qgpMiss2').value.trim(),
-    onTime: container.querySelector('#qgpOnTime').value.trim(),
-    late: container.querySelector('#qgpLate').value.trim()
-  });
-
-  const updatePairPreview = () => {
-    const p = readPairForm();
-    const el = container.querySelector('#qgpPreview');
-    if (el) el.innerHTML = `Xem trước: ${buildPairPreviewText(p)}`;
-  };
-  ['#qgpStartNum', '#qgpCount', '#qgpStartCol', '#qgpStep', '#qgpPrefix1', '#qgpMiss1', '#qgpPrefix2', '#qgpMiss2', '#qgpOnTime', '#qgpLate'].forEach(sel => {
+  ['#qgPrefix', '#qgStartNum', '#qgCount', '#qgStartCol', '#qgStep', '#qgSingleMiss',
+   '#qgpStartNum', '#qgpCount', '#qgpStartCol', '#qgpStep', '#qgpPrefix1', '#qgpMiss1', '#qgpPrefix2', '#qgpMiss2', '#qgpOnTime', '#qgpLate'].forEach(sel => {
     container.querySelector(sel)?.addEventListener('input', (e) => {
-      if (sel === '#qgpStartCol') e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, '');
-      updatePairPreview();
+      if (sel === '#qgpStartCol' || sel === '#qgStartCol') {
+        e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, '');
+      }
+      updatePreviewsAndConflicts();
     });
   });
-  updatePairPreview();
+  updatePreviewsAndConflicts();
 
   // Helper tạo danh sách dòng 1 cột
   const runSingleGen = (append) => {
-    const prefix = container.querySelector('#qgPrefix').value;
-    const startNum = Math.max(1, Number(container.querySelector('#qgStartNum').value) || 1);
-    const count = Math.min(60, Math.max(1, Number(container.querySelector('#qgCount').value) || 10));
-    const startCol = (container.querySelector('#qgStartCol').value.trim().toUpperCase().replace(/[^A-Z]/g, '')) || 'E';
-    const step = Math.min(10, Math.max(1, Number(container.querySelector('#qgStep').value) || 1));
-    const singleMiss = container.querySelector('#qgSingleMiss').value.trim();
-    const startIdx = colLetterToIndex(startCol);
-
-    const newRows = [];
-    for (let i = 0; i < count; i++) {
-      const row = {
-        keyword: `${prefix}${startNum + i}`,
-        column: indexToColLetter(startIdx + i * step),
-        label: ''
-      };
-      if (singleMiss) {
-        row.status_labels = { MISSING: singleMiss };
-      }
-      newRows.push(row);
-    }
+    const p = readSingleForm();
+    const { rows: newRows, skipped } = buildSingleRows(p);
+    const skipMsg = skipped.length > 0 ? ` (đã né: ${skipped.join(', ')})` : '';
 
     if (append) {
       sc.column_mappings = [...sc.column_mappings, ...newRows];
-      showToast(`Đã nối thêm ${newRows.length} buổi từ cột ${startCol}!`);
+      showToast(`Đã nối thêm ${newRows.length} buổi từ cột ${p.startCol}${skipMsg}!`);
     } else {
       sc.column_mappings = newRows;
-      showToast(`Đã tạo mới ${newRows.length} buổi từ cột ${startCol} (bước nhảy ${step})!`);
+      showToast(`Đã tạo mới ${newRows.length} buổi từ cột ${p.startCol}${skipMsg}!`);
     }
     markDirty();
     rerender();
@@ -510,16 +632,17 @@ export function renderMappingPage(container, ctx) {
   // Helper tạo danh sách dòng 2 cột/buổi (Prep + HW)
   const runPairGen = (append) => {
     const p = readPairForm();
-    const newRows = buildPairRows(p);
+    const { rows: newRows, skipped } = buildPairRows(p);
+    const skipMsg = skipped.length > 0 ? ` — đã tự né: ${skipped.join(', ')}` : '';
 
     if (append) {
       sc.column_mappings = [...sc.column_mappings, ...newRows];
-      showToast(`Đã nối thêm ${p.count} buổi (${newRows.length} dòng ${p.prefix1.trim()} & ${p.prefix2.trim()})!`);
+      showToast(`Đã nối thêm ${p.count} buổi (${newRows.length} dòng)${skipMsg}!`);
     } else {
       sc.column_mappings = newRows;
       sc.mapping_mode = 'manual';
       sc.start_assignment_col = p.startCol;
-      showToast(`Đã tạo ${p.count} buổi (${newRows.length} dòng) và chuyển sang chế độ manual!`);
+      showToast(`Đã tạo ${p.count} buổi (${newRows.length} dòng, chế độ manual)${skipMsg}!`);
     }
     markDirty();
     rerender();
@@ -528,7 +651,7 @@ export function renderMappingPage(container, ctx) {
   container.querySelector('#btnPairReplace').addEventListener('click', () => runPairGen(false));
   container.querySelector('#btnPairAppend').addEventListener('click', () => runPairGen(true));
 
-  // Nạp mẫu 1 chạm PTD-E191026 (22 buổi, 3 cụm né AF, AY, CA + dừng bảng phụ + bảo vệ ô)
+  // Nạp mẫu 1 chạm PTD-E191026 (22 buổi, tự né AF, AY, CA + dừng bảng phụ + bảo vệ ô)
   container.querySelector('#btnPresetPtd22').addEventListener('click', () => {
     if (sc.column_mappings.length > 0) {
       if (!confirm('Nạp mẫu PTD-E191026 sẽ ghi đè cấu hình cột và bảng ánh xạ hiện tại của lớp này. Tiếp tục?')) {
@@ -544,17 +667,38 @@ export function renderMappingPage(container, ctx) {
     sc.start_assignment_col = 'L';
     sc.stop_row_marker = PTD_STOP_MARKER_DEFAULT;
     sc.protected_values = [...PTD_PROTECTED_DEFAULT];
-    sc.column_mappings = buildPtd22Mappings({
+    sc.excluded_cols = [...PTD_EXCLUDED_COLS_DEFAULT];
+
+    const { rows } = buildPairRows({
+      startNum: 1,
+      count: 22,
+      startCol: 'L',
+      step: 3,
       prefix1: p.prefix1 || 'Prep ',
       miss1: p.miss1 || 'x',
       prefix2: p.prefix2 || 'HW ',
       miss2: p.miss2 || '0',
       onTime: p.onTime || 'v',
-      late: p.late || 'v'
+      late: p.late || 'v',
+      excludedCols: sc.excluded_cols
     });
+    sc.column_mappings = rows;
     markDirty();
     rerender();
-    showToast('Đã nạp mẫu PTD-E191026 (22 buổi, né Mock Test AF/AY/CA, dừng bảng phụ & bảo vệ BL/CL/A/-)!');
+    showToast('Đã nạp mẫu PTD-E191026 (22 buổi, cột né AF/AY/CA, dừng bảng phụ & bảo vệ BL/CL/A/-)!');
+  });
+
+  // Gỡ toàn bộ dòng đang trùng cột né
+  container.querySelector('#btnRemoveExcludedRows')?.addEventListener('click', () => {
+    const exSet = new Set(normalizeExcludedCols(sc.excluded_cols));
+    const before = sc.column_mappings.length;
+    sc.column_mappings = sc.column_mappings.filter((m) => !exSet.has(String(m.column || '').trim().toUpperCase()));
+    const removed = before - sc.column_mappings.length;
+    if (removed > 0) {
+      markDirty();
+      rerender();
+      showToast(`Đã gỡ ${removed} dòng đang trỏ vào cột né!`);
+    }
   });
 
   // Thêm 1 dòng thủ công
@@ -596,6 +740,7 @@ export function renderMappingPage(container, ctx) {
       }
       sc.column_mappings[rIdx][field] = val;
       markDirty();
+      if (field === 'column') updatePreviewsAndConflicts();
     });
   });
 

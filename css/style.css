@@ -1173,3 +1173,41 @@ input[readonly] {
   padding-top: 14px;
   border-top: 1px dashed var(--border);
 }
+/* === v3.4: Danh sách cột né (Mini Test / Mock Test / Final Test) === */
+.row-excluded-conflict td {
+  background: var(--danger-bg) !important;
+}
+
+.row-excluded-conflict input[data-mfield="column"] {
+  border-color: var(--danger) !important;
+  color: var(--danger) !important;
+  background: #fff !important;
+}
+
+.conflict-chip {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--danger);
+  background: var(--danger-bg);
+  border: 1px solid #FECDD3;
+  border-radius: 99px;
+  padding: 1px 7px;
+  margin-left: 6px;
+}
+
+.excluded-conflict-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--danger-bg);
+  border: 1px solid #FECDD3;
+  border-left: 4px solid var(--danger);
+  border-radius: 0 8px 8px 0;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  font-size: 0.8rem;
+  color: var(--text-main);
+}
