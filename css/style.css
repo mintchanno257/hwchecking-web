@@ -1059,3 +1059,92 @@ input[readonly] {
     width: 100% !important;
   }
 }
+/* === v3.2: Bảng ánh xạ hỗ trợ nhãn trạng thái riêng (Prep / HW chung 1 thẻ) === */
+.mapping-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin-top: 10px;
+}
+
+.mapping-table th,
+.mapping-table td {
+  white-space: nowrap;
+}
+
+.mapping-table td input[type="text"] {
+  min-width: 0;
+}
+
+.mapping-table th.col-rule,
+.mapping-table td.col-rule {
+  width: 78px;
+  min-width: 74px;
+  text-align: center;
+}
+
+.mapping-table td.col-rule input {
+  text-align: center;
+  padding: 8px 6px;
+  font-weight: 600;
+}
+
+.quick-gen-tabs {
+  display: inline-flex;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--primary-border);
+  border-radius: 9px;
+  padding: 4px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.qg-tab {
+  background: transparent;
+  color: var(--primary-dark);
+  padding: 6px 12px;
+  border-radius: 7px;
+  font-size: 0.79rem;
+  font-weight: 500;
+  border: none;
+  cursor: pointer;
+}
+
+.qg-tab:hover {
+  background: rgba(57, 161, 200, 0.12);
+}
+
+.qg-tab.active {
+  background: var(--primary);
+  color: #fff;
+  font-weight: 600;
+}
+
+.qg-preview {
+  font-size: 0.76rem;
+  color: var(--primary-dark);
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px dashed var(--primary-border);
+  border-radius: 8px;
+  padding: 7px 11px;
+  margin-top: 10px;
+  line-height: 1.45;
+}
+
+.qg-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.badge-override {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--primary-dark);
+  background: var(--primary-light);
+  border: 1px solid var(--primary-border);
+  border-radius: 99px;
+  padding: 1px 7px;
+  margin-left: 6px;
+}

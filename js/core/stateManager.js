@@ -1,4 +1,4 @@
-// Module quản lý trạng thái cấu hình, tách lớp theo tài khoản (owner_uid) & gộp an toàn khi lưu
+// Module quản lý trạng thái cấu hình, tách lớp theo tài khoản (owner_uid), gộp an toàn & chuẩn hóa nhãn riêng từng buổi (v3.2)
 
 import { LEGACY_OWNER_UID } from './ownerConfig.js';
 
@@ -13,6 +13,34 @@ export function createDefaultRules() {
     mark_missing_before_due: false,
     treat_empty_as_missing: true
   };
+}
+
+export function normalizeMappingStatusLabels(rawLabels) {
+  if (!rawLabels || typeof rawLabels !== 'object') return null;
+  const cleaned = {};
+  for (const key of ['ON_TIME', 'LATE', 'MISSING']) {
+    const val = rawLabels[key];
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      cleaned[key] = String(val);
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(rawLabels, 'PENDING') && rawLabels.PENDING !== undefined && rawLabels.PENDING !== null) {
+    cleaned.PENDING = String(rawLabels.PENDING);
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : null;
+}
+
+export function normalizeColumnMapping(item) {
+  const statusLabels = normalizeMappingStatusLabels(item?.status_labels);
+  const out = {
+    keyword: String(item?.keyword ?? ''),
+    column: String(item?.column ?? '').toUpperCase(),
+    label: String(item?.label ?? '')
+  };
+  if (statusLabels) {
+    out.status_labels = statusLabels;
+  }
+  return out;
 }
 
 export function createDefaultClass(ownerUid = '', ownerEmail = '') {
@@ -75,6 +103,7 @@ export function normalizeConfig(raw) {
     };
 
     const headerRow = Number(cls?.sheet_config?.header_row || 1);
+    const rawMappings = Array.isArray(cls?.sheet_config?.column_mappings) ? cls.sheet_config.column_mappings : [];
 
     return {
       ...base,
@@ -99,7 +128,7 @@ export function normalizeConfig(raw) {
         header_row: headerRow,
         student_start_row: Number(cls?.sheet_config?.student_start_row || (headerRow + 1)),
         mapping_mode: cls?.sheet_config?.mapping_mode || 'hybrid',
-        column_mappings: Array.isArray(cls?.sheet_config?.column_mappings) ? cls.sheet_config.column_mappings : []
+        column_mappings: rawMappings.map(normalizeColumnMapping)
       }
     };
   });
